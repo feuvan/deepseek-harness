@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type { AgentOptions } from '@deepseek-ai/dsh-agent'
-import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
 import type { AppExit } from '@deepseek-ai/dsh-cmdline'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import z from '@deepseek-ai/schemastery'
@@ -46,7 +46,7 @@ export const Config: z<Config> = z.object({
 /** The Session facts that decide whether the TUI may drive a stored Session. */
 interface AdoptableHeader {
   cwd?: string | undefined
-  origin?: 'subagent' | undefined
+  origin?: SessionOrigin | undefined
   parentSession?: SessionId | undefined
   agentPreset?: string | undefined
 }
