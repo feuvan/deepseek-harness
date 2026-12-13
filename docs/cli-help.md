@@ -15,6 +15,7 @@ Run `pnpm run gen-cli-help` to regenerate; run `pnpm run verify-cli-help` to che
 - [`dsh headless`](#dsh-headless)
 - [`dsh sdk`](#dsh-sdk)
 - [`dsh sdk-minimal`](#dsh-sdk-minimal)
+- [`dsh sdk-preset`](#dsh-sdk-preset)
 - [`dsh tui`](#dsh-tui)
 - [`dsh web`](#dsh-web)
 
@@ -172,6 +173,24 @@ Example:
 
 ```
 
+<a id="dsh-sdk-preset"></a>
+## `dsh sdk-preset`
+
+Invocations: `dsh sdk-preset --help`, `dsh --profile sdk-preset --help`
+
+```text
+Usage: dsh --profile sdk-preset [options]
+
+Serve DeepSeek Harness SDK clients over stdio JSON-RPC.
+
+Options:
+  -h, --help  show this help
+
+Example:
+  dsh --profile sdk-preset     serve one SDK runtime until its client disconnects
+
+```
+
 <a id="dsh-tui"></a>
 ## `dsh tui`
 
@@ -184,7 +203,7 @@ Run the DeepSeek Harness agent in a full-screen terminal interface.
 
 Options:
   --resume <id>  resume the persisted Session with this id
-  --preset <id>  agent preset for a fresh Session (standard, ptc, minimal,
+  --preset <id>  agent preset for a fresh Session (standard, chat, ptc, minimal,
                  cordis)
   -h, --help     show this help
 

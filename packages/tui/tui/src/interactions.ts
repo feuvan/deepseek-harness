@@ -14,6 +14,7 @@ import type { AskUserQuestionAnswer, AskUserQuestionRequest } from '@deepseek-ai
 import type {} from '@deepseek-ai/dsh-user-questions'
 import { ApprovalPanel, QuestionPanel } from './components/dialogs.ts'
 import type { Palette } from './palette.ts'
+import { TuiError } from './error.ts'
 
 /** The bottom dock the interaction panels render into. */
 export interface InteractionDock {
@@ -117,18 +118,18 @@ export function registerQuestionAnswerer(deps: InteractionDeps, sessionId: strin
         settle()
       }
       const onAbort = (): void => {
-        finish(() => { reject(new Error('The question was cancelled before the user answered.')) })
+        finish(() => { reject(new TuiError('TUI_QUESTION_CANCELLED', 'The question was cancelled before the user answered.')) })
       }
       const panel = new QuestionPanel(
         request,
         deps.palette,
         deps.markdown,
         (answer) => { finish(() => { resolve(answer) }) },
-        () => { finish(() => { reject(new Error('The user cancelled the question.')) }) },
+        () => { finish(() => { reject(new TuiError('TUI_QUESTION_CANCELLED', 'The user cancelled the question.')) }) },
       )
       deps.dock.present(panel)
       cancel = () => {
-        finish(() => { reject(new Error('The user cancelled the question.')) })
+        finish(() => { reject(new TuiError('TUI_QUESTION_CANCELLED', 'The user cancelled the question.')) })
       }
       signal?.addEventListener('abort', onAbort, { once: true })
       const wait = request.wait

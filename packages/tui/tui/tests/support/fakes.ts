@@ -5,14 +5,16 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import type { Session } from '@deepseek-ai/dsh-session'
+import { onTestFinished } from 'vitest'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { buildSessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionHeaderMeta } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session as ConcreteSession } from '@deepseek-ai/dsh-session-store'
 import type { Agent, AgentStatus, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Inbox } from '@deepseek-ai/dsh-agent'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
 
 /**
  * Create a context with the supplied services provided directly.
@@ -26,23 +28,70 @@ export function testContext(services: Record<string, unknown> = {}): Context {
 }
 
 /**
- * Mount the real Session store on one context.
+ * Mount the real Session store and in-memory Session data service on one context.
  * @param ctx - the owning context.
- * @returns a promise settled after the store fiber activates.
+ * @returns a promise settled after both fibers activate.
  */
 export async function mountSessions(ctx: Context): Promise<void> {
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
+}
+
+/** Seed and header overrides for {@link createSession}. */
+export interface CreateTestSessionOptions {
+  /** Replay events copied into the Session data before entering the store. */
+  readonly seed?: readonly SessionEvent[]
+  /** Header metadata layered into `buildSessionHeader`. */
+  readonly meta?: SessionHeaderMeta
 }
 
 /**
  * Create a real live Session in the provided store.
- * @param ctx - context carrying `ctx.sessions`.
+ * @param ctx - context carrying `ctx.sessions` and `MemorySessionDataService`.
  * @param id - exact Session identity.
- * @param events - seed events appended before returning.
+ * @param seedOrOptions - seed events or creation options.
  * @returns the live Session.
  */
-export function createSession(ctx: Context, id = 'session-test', events: readonly SessionEvent[] = []): Session {
-  return ctx.sessions.create(SessionId(id), { seed: events })
+export function createSession(
+  ctx: Context,
+  id: string | SessionId = 'session-test',
+  seedOrOptions: readonly SessionEvent[] | CreateTestSessionOptions = [],
+): Session {
+  const sessionId = SessionId(id)
+  const isSeedList = (value: readonly SessionEvent[] | CreateTestSessionOptions): value is readonly SessionEvent[] =>
+    Array.isArray(value)
+  const options: CreateTestSessionOptions = isSeedList(seedOrOptions)
+    ? { seed: seedOrOptions }
+    : seedOrOptions
+  const data = (ctx.sessionData as MemorySessionDataService).replayDecodedLog({
+    header: buildSessionHeader(sessionId, options.meta),
+    events: options.seed ?? [],
+    inheritedEventCount: SessionLogOffset(0),
+    eventState: 'shared-frozen',
+  })
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  const detach = ctx.sessions.enter(session)
+  ctx.effect(() => detach, 'fakes.createSession')
+  ctx.sessions.announce(session)
+  return session
+}
+
+/**
+ * Create a real detached Session backed by per-test in-memory data.
+ * @param id - exact Session identity.
+ * @returns the detached Session.
+ */
+export function detachedSession(id: string | SessionId = 'session-test'): Session {
+  const ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  const dataService = new MemorySessionDataService(ctx)
+  const sessionId = SessionId(id)
+  return ConcreteSession.fromData(dataService.replayDecodedLog({
+    header: buildSessionHeader(sessionId),
+    events: [],
+    inheritedEventCount: SessionLogOffset(0),
+    eventState: 'detached',
+  }), { mode: 'create' })
 }
 
 /** Options for {@link testInbox}. */

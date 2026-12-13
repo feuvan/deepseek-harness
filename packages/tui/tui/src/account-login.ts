@@ -16,6 +16,7 @@ import type { AccountClientMetadata, AccountProfile, AccountView, SignInAttemptV
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { WebServer } from '@deepseek-ai/dsh-host-webserver'
 import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Progress values the onboarding panel renders while browser sign-in runs. */
 export type AccountLoginPhase = 'starting' | 'waiting-browser' | 'exchanging' | 'committing'
@@ -50,18 +51,30 @@ export interface AccountLoginOptions {
   readonly timeoutMs?: number
 }
 
+/** Stable failure category for account sign-in copy lookup. */
+export type AccountLoginErrorCode =
+  | 'unavailable'
+  | 'cancelled'
+  | 'expired'
+  | 'failed'
+  | 'protocol'
+  | 'no-response'
+  | 'network'
+  | 'storage'
+
 /** One account sign-in failure with a stable category for copy lookup. */
-export class AccountLoginError extends Error {
+export class AccountLoginError extends HarnessError {
+  declare readonly code: AccountLoginErrorCode
+
   /**
    * @param code - stable failure category.
    * @param message - developer-facing diagnostic.
    */
   constructor(
-    readonly code: 'unavailable' | 'cancelled' | 'expired' | 'failed' | 'protocol' | 'no-response' | 'network' | 'storage',
+    code: AccountLoginErrorCode,
     message: string,
   ) {
-    super(message)
-    this.name = 'AccountLoginError'
+    super(message, code)
   }
 }
 
@@ -78,7 +91,9 @@ export function openBrowserUrl(url: string): void {
 /** Default browser opener for one platform. */
 /* v8 ignore start -- platform URL handlers are launched only on a real desktop; tests inject openBrowser */
 function openExternalBrowser(url: string): void {
-  const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open'
+  let command = 'xdg-open'
+  if (process.platform === 'darwin') command = 'open'
+  else if (process.platform === 'win32') command = 'cmd'
   const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url]
   try {
     const child = spawn(command, args, { detached: true, stdio: 'ignore' })

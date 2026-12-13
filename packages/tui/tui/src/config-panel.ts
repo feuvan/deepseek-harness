@@ -671,11 +671,10 @@ export class ConfigPanel implements Component {
   private statusLine(width: number): string {
     const actionable = this.rows.filter(row => row.activate !== undefined).length
     const unavailable = this.rows.some(row => row.unavailable === true)
-    const status = unavailable
-      ? this.palette.warning(copy.config.degradedStatus)
-      : actionable > 0
-        ? this.palette.success(copy.config.readyStatus)
-        : this.palette.dim(copy.config.readOnlyStatus)
+    let status: string
+    if (unavailable) status = this.palette.warning(copy.config.degradedStatus)
+    else if (actionable > 0) status = this.palette.success(copy.config.readyStatus)
+    else status = this.palette.dim(copy.config.readOnlyStatus)
     const summary = copy.config.summary(this.rows.length, actionable)
     return truncateToWidth(` ${status}  ${this.palette.dim(summary)}`, width)
   }
@@ -1037,9 +1036,9 @@ export class ConfigPanel implements Component {
     if (row.marker !== undefined) markers.push(row.marker)
     if (markers.length === 0) return ''
     const text = `(${markers.join(' · ')})`
-    const style = restart !== undefined
-      ? this.palette.warning(text)
-      : this.saving.has(row.id) ? this.palette.accent(text) : this.palette.dim(text)
+    let style: string
+    if (restart !== undefined) style = this.palette.warning(text)
+    else style = this.saving.has(row.id) ? this.palette.accent(text) : this.palette.dim(text)
     return `  ${style}`
   }
 }

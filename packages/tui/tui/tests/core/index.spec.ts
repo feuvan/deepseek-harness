@@ -6,7 +6,7 @@ import { apply, inject, name } from '../../src/index.ts'
 import { TERMINAL_UI_SERVICE } from '../../src/contribution.ts'
 import type { Config } from '../../src/config.ts'
 import type { TerminalSession } from '../../src/terminal.ts'
-import { mountSessions } from '../support/fakes.ts'
+import { createSession, mountSessions } from '../support/fakes.ts'
 import {
   agentDouble, agentsDouble, appExitDouble, commandsDouble, freshContext, llmDouble,
   observation, projectionsDouble, sessionQueryDouble, toolsDouble, userQuestionsDouble,
@@ -113,7 +113,7 @@ async function pluginContext(options: { appExit?: boolean } = {}): Promise<Plugi
     ...(options.appExit === false ? {} : { appExit: exit.exit }),
   })
   await mountSessions(ctx)
-  const session = ctx.sessions.create(SessionId('session-test'))
+  const session = createSession(ctx, SessionId('session-test'))
   agents.bind(agentDouble({ session }).agent)
   return { ctx, exit, start: () => { apply(ctx, terminalConfig()) } }
 }

@@ -233,7 +233,7 @@ export class ModelSelectorPanel implements Component {
     for (const [index, row] of rows.entries()) {
       const cursor = index === this.index
       const effort = this.efforts.get(this.key(row))
-      const effortLabel = row.efforts.length === 0 ? '' : ` · ${effort === undefined ? 'default' : effort}`
+      const effortLabel = row.efforts.length === 0 ? '' : ` · ${effort ?? 'default'}`
       const label = `${cursor ? palette.accent('❯') : ' '} ${displayText(`${row.provider}/${row.model}`)} ${palette.dim(displayText(row.name))}${palette.dim(displayText(effortLabel))}`
       lines.push(truncateToWidth(`  ${label}`, width))
       if (row.description !== undefined && cursor) {

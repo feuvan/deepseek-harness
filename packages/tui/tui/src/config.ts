@@ -11,6 +11,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { LocaleConfig } from './locale.ts'
 import type { ScreenMode } from './terminal.ts'
+import { TuiError } from './error.ts'
 
 /** Delivery mode plain Enter uses while the presented Agent is running. */
 export type BusyEnter = 'queue' | 'steer'
@@ -126,7 +127,7 @@ function readValue<T>(value: T | Volatile<T>): T {
  */
 export function resolveConfig(config: ConfigInput): ResolvedConfig {
   const sessionId = readValue(config.sessionId).trim()
-  if (sessionId === '') throw new Error('terminal-ui: sessionId must not be blank')
+  if (sessionId === '') throw new TuiError('TUI_INVALID_CONFIG', 'terminal-ui: sessionId must not be blank')
   return Object.freeze({
     sessionId: brandString<SessionId>(sessionId),
     color: readValue(config.color),

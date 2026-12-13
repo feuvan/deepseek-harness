@@ -92,7 +92,7 @@ export class StatusModel {
     const projections = this.deps.ctx.get('sessionProjections')
     const session = agent.session
     // The footer shows the client-visible views, not the host fold states.
-    const values = projections?.snapshot(session).values
+    const values = projections?.getProjections(session).values
     const usage = values?.tokenUsage
     const pressure = values?.contextPressure
     const permissions = values?.permissions

@@ -16,6 +16,7 @@ import { setCopyLocale } from './copy.ts'
 import { TerminalApp } from './lifecycle.ts'
 import { TERMINAL_UI_SERVICE, type TerminalUi } from './contribution.ts'
 import { assertInteractiveTerminal } from './terminal.ts'
+import { TuiError } from './error.ts'
 
 export { Config } from './config.ts'
 export type { TerminalCommand, TerminalDockComponent, TerminalUi } from './contribution.ts'
@@ -53,7 +54,7 @@ export function apply(ctx: Context, config: Config): void {
   assertInteractiveTerminal(process.stdin.isTTY, process.stdout.isTTY)
   const exit = ctx.get('appExit')
   if (exit === undefined) {
-    throw new Error('terminal-ui: the launcher must provide ctx.appExit before the tree mounts')
+    throw new TuiError('TUI_COMPOSITION_MISSING', 'terminal-ui: the launcher must provide ctx.appExit before the tree mounts')
   }
   const app = new TerminalApp(ctx, resolved, exit)
   const contribution: TerminalUi = {

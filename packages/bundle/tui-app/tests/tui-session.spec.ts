@@ -3,9 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { AgentHandle, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionHeader } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
+import { Session as ConcreteSession } from '@deepseek-ai/dsh-session-store'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import { apply, inject, name } from '../src/index.ts'
 
@@ -30,8 +32,10 @@ afterEach(async () => {
 interface ObservationStub {
   /** Immutable Session header metadata. */
   readonly header: SessionHeader
-  /** The exact durable events the owner inspects. */
-  readonly events: readonly { readonly type: string; readonly data: unknown }[]
+  /** Read-only data reader for the observed Session cut. */
+  readonly data: {
+    readEvents(): Promise<readonly { readonly type: string; readonly data: unknown }[]>
+  }
   /** Release the lease. */
   [Symbol.dispose](): void
 }
@@ -133,14 +137,22 @@ interface Mounted {
  * @returns the detached Session.
  */
 function seedSession(id: string, header: Partial<SessionHeader> = {}): Session {
+  const ctx = new Context()
+  contexts.push(ctx)
+  const dataService = new MemorySessionDataService(ctx)
   const sessionId = SessionId(id)
-  return Session.create(sessionId, undefined, {
-    version: SESSION_FORMAT_VERSION,
-    id: sessionId,
-    createdAt: 1,
-    isSeeded: false,
-    ...header,
-  })
+  return ConcreteSession.fromData(dataService.replayDecodedLog({
+    header: {
+      version: SESSION_FORMAT_VERSION,
+      id: sessionId,
+      createdAt: 1,
+      isSeeded: false,
+      ...header,
+    },
+    events: [],
+    inheritedEventCount: SessionLogOffset(0),
+    eventState: 'detached',
+  }), { mode: 'create' })
 }
 
 /**
@@ -150,9 +162,10 @@ function seedSession(id: string, header: Partial<SessionHeader> = {}): Session {
  * @returns the observation the query stub returns.
  */
 function observeSession(session: Session, released: string[] = []): ObservationStub {
+  const events = session.snapshotEvents()
   return {
     header: session.header,
-    events: session.ownEvents(),
+    data: { readEvents: async () => events },
     [Symbol.dispose]: () => { released.push(session.id) },
   }
 }
@@ -425,10 +438,9 @@ describe('tui-session', () => {
     handle.resolve(disposableHandle(disposed, 'resumed'))
     await handle.promise
     secondCut.resolve(observeSession(session, released))
-    await secondCut.promise
+    await vi.waitFor(() => { expect(released).toEqual(['session-preset', 'session-preset']) })
     expect(mounted.exits).toEqual([])
     await mounted.ctx.fiber.dispose()
-    expect(released).toEqual(['session-preset', 'session-preset'])
     expect(disposed).toEqual(['resumed'])
     expect(mounted.presets.released).toEqual(['standard'])
   })
@@ -513,7 +525,7 @@ describe('tui-session', () => {
     const seeded = seedSession('session-malformed', { cwd: WORKING_DIRECTORY })
     const malformed: ObservationStub = {
       header: seeded.header,
-      events: [{ type: 'agent-preset/selected', data: { agentPreset } }],
+      data: { readEvents: async () => [{ type: 'agent-preset/selected', data: { agentPreset } }] },
       [Symbol.dispose]: () => {},
     }
     const mounted = mount({ sessionId: 'session-x', resumeSessionId: 'session-malformed' }, {

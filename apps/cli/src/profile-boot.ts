@@ -287,7 +287,7 @@ export function createAppRelaunch(
       chdir(cwd)
       await dispose()
       relaunch(args)
-      throw new Error('dsh: the launcher returned from process replacement')
+      throw /* plain-error: relaunch is typed never and replaces the process image. */ new Error('dsh: the launcher returned from process replacement')
     },
   }
 }

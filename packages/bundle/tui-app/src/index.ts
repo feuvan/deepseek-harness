@@ -18,6 +18,7 @@ import type { AgentOptions } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
 import type { AppExit } from '@deepseek-ai/dsh-cmdline'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
 
 /** Stable Cordis plugin name. */
@@ -51,6 +52,24 @@ interface AdoptableHeader {
   agentPreset?: string | undefined
 }
 
+type TuiSessionErrorCode =
+  | 'TUI_MALFORMED_PRESET_EVENT'
+  | 'TUI_UNADOPTABLE_SESSION'
+  | 'TUI_MISSING_CWD'
+  | 'TUI_CWD_MISMATCH'
+  | 'TUI_COMPOSITION_MISSING'
+  | 'TUI_MISSING_PRESET'
+  | 'TUI_PRESET_MISMATCH'
+  | 'TUI_PRESET_CHANGED'
+
+class TuiSessionError extends HarnessError {
+  declare readonly code: TuiSessionErrorCode
+
+  constructor(code: TuiSessionErrorCode, message: string) {
+    super(message, code)
+  }
+}
+
 /**
  * The preset a Session currently runs under: its creation header advanced by
  * the last recorded selection.
@@ -66,7 +85,10 @@ function currentPreset(header: AdoptableHeader, events: Iterable<SessionEvent>, 
     if (event.type !== 'agent-preset/selected') continue
     const selected: unknown = event.data.agentPreset
     if (typeof selected !== 'string' || selected === '') {
-      throw new Error(`session "${sessionId}" records a malformed agent-preset/selected event and cannot be resumed`)
+      throw new TuiSessionError(
+        'TUI_MALFORMED_PRESET_EVENT',
+        `session "${sessionId}" records a malformed agent-preset/selected event and cannot be resumed`,
+      )
     }
     preset = selected
   }
@@ -82,13 +104,22 @@ function currentPreset(header: AdoptableHeader, events: Iterable<SessionEvent>, 
  */
 function assertAdoptable(header: AdoptableHeader, sessionId: SessionId, cwd: string): void {
   if (header.origin === 'subagent' || header.parentSession !== undefined) {
-    throw new Error(`session "${sessionId}" is a subagent or forked session and cannot be driven directly`)
+    throw new TuiSessionError(
+      'TUI_UNADOPTABLE_SESSION',
+      `session "${sessionId}" is a subagent or forked session and cannot be driven directly`,
+    )
   }
   if (header.cwd === undefined) {
-    throw new Error(`session "${sessionId}" recorded no working directory, so it cannot be resumed`)
+    throw new TuiSessionError(
+      'TUI_MISSING_CWD',
+      `session "${sessionId}" recorded no working directory, so it cannot be resumed`,
+    )
   }
   if (header.cwd !== cwd) {
-    throw new Error(`session "${sessionId}" was recorded in "${header.cwd}", not "${cwd}"; run dsh tui from that directory`)
+    throw new TuiSessionError(
+      'TUI_CWD_MISMATCH',
+      `session "${sessionId}" was recorded in "${header.cwd}", not "${cwd}"; run dsh tui from that directory`,
+    )
   }
 }
 
@@ -132,22 +163,24 @@ async function start(ctx: Context, config: Config): Promise<void> {
   }
   const resumeSessionId = brandString<SessionId>(config.resumeSessionId)
   if (ctx.get('sessionPersistence') === undefined) {
-    throw new Error('tui --resume requires the sessionPersistence service; dsh-base provides it')
+    throw new TuiSessionError('TUI_COMPOSITION_MISSING', 'tui --resume requires the sessionPersistence service; dsh-base provides it')
   }
   const query = ctx.get('sessionQuery')
   if (query === undefined) {
-    throw new Error('tui --resume requires the sessionQuery service; dsh-base provides it')
+    throw new TuiSessionError('TUI_COMPOSITION_MISSING', 'tui --resume requires the sessionQuery service; dsh-base provides it')
   }
   using observation = await query.observeSession(resumeSessionId)
   assertAdoptable(observation.header, resumeSessionId, cwd)
-  const presetId = currentPreset(observation.header, observation.events, resumeSessionId)
+  const presetId = currentPreset(observation.header, await observation.data.readEvents(), resumeSessionId)
   if (presetId === undefined) {
-    throw new Error(
+    throw new TuiSessionError(
+      'TUI_MISSING_PRESET',
       `session "${resumeSessionId}" recorded no agent preset; the terminal runs agent presets, so start a new Session`,
     )
   }
   if (config.preset !== undefined && config.preset !== presetId) {
-    throw new Error(
+    throw new TuiSessionError(
+      'TUI_PRESET_MISMATCH',
       `session "${resumeSessionId}" runs under agent preset "${presetId}", not "${config.preset}"; drop --preset or start a new Session`,
     )
   }
@@ -159,17 +192,18 @@ async function start(ctx: Context, config: Config): Promise<void> {
     agentOptions,
     setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
   })
+  ctx.effect(() => () => handle.dispose(), 'tui-session: resumed Agent')
   // The observation was a snapshot: another writer may have moved the Session
   // before this process took the write lease.
   using resumed = await query.observeSession(resumeSessionId)
   assertAdoptable(resumed.header, resumeSessionId, cwd)
-  const resumedPreset = currentPreset(resumed.header, resumed.events, resumeSessionId)
+  const resumedPreset = currentPreset(resumed.header, await resumed.data.readEvents(), resumeSessionId)
   if (resumedPreset !== presetId) {
-    throw new Error(
+    throw new TuiSessionError(
+      'TUI_PRESET_CHANGED',
       `session "${resumeSessionId}" changed agent preset to "${resumedPreset ?? 'none'}" while the terminal was resuming it`,
     )
   }
-  ctx.effect(() => () => handle.dispose(), 'tui-session: resumed Agent')
 }
 
 /**
@@ -182,7 +216,7 @@ export function apply(ctx: Context, config: Config): void {
   // appExit is a launcher-provided host value, not an injected service.
   const exit = ctx.get('appExit')
   if (exit === undefined) {
-    throw new Error('tui-session: the launcher must provide ctx.appExit before the tree mounts')
+    throw new TuiSessionError('TUI_COMPOSITION_MISSING', 'tui-session: the launcher must provide ctx.appExit before the tree mounts')
   }
   void start(ctx, config).catch((error: unknown) => { fail(exit, error) })
 }

@@ -90,7 +90,7 @@ export class QuestionPanel implements Component {
   /** @returns the current question. */
   private current(): AskUserQuestionItem {
     const question = this.request.questions[this.index]
-    if (question === undefined) throw new Error('question panel: index out of bounds')
+    if (question === undefined) throw /* plain-error: QuestionPanel bounds this.index to request.questions. */ new Error('question panel: index out of bounds')
     return question
   }
 
@@ -290,10 +290,16 @@ export class QuestionPanel implements Component {
       const cursor = index === this.cursor && !this.customMode
       const state = this.answers.get(question.id)
       const checked = state?.selected.includes(option.label) === true
-      const marker = this.isMulti() ? (checked ? '[x]' : '[ ]') : (cursor ? '❯' : ' ')
-      const verdict = planReview === undefined
-        ? ''
-        : `${option.label === planReview.approve ? palette.success(copy.prompt.approveMark) : palette.error(copy.prompt.declineMark)} `
+      let marker: string
+      if (this.isMulti()) marker = checked ? '[x]' : '[ ]'
+      else marker = cursor ? '❯' : ' '
+      let verdict = ''
+      if (planReview !== undefined) {
+        const mark = option.label === planReview.approve
+          ? palette.success(copy.prompt.approveMark)
+          : palette.error(copy.prompt.declineMark)
+        verdict = `${mark} `
+      }
       const label = `${cursor && !this.isMulti() ? palette.accent('❯') : marker} ${verdict}${displayText(option.label)}`
       lines.push(truncateToWidth(` ${label}`, width))
       if (option.description !== undefined) {
@@ -314,11 +320,10 @@ export class QuestionPanel implements Component {
     }
     if (this.error !== undefined) lines.push(palette.error(truncateToWidth(` ${this.error}`, width)))
     lines.push('')
-    const hint = this.customMode
-      ? copy.prompt.customHint
-      : planReview !== undefined
-        ? copy.prompt.planReviewHint
-        : this.isMulti() ? copy.prompt.multiHint : copy.prompt.selectHint
+    let hint: string
+    if (this.customMode) hint = copy.prompt.customHint
+    else if (planReview !== undefined) hint = copy.prompt.planReviewHint
+    else hint = this.isMulti() ? copy.prompt.multiHint : copy.prompt.selectHint
     lines.push(palette.dim(truncateToWidth(` ${hint}`, width)))
     if (this.remainingMs !== undefined) {
       lines.push(palette.warning(truncateToWidth(` ${Math.max(0, Math.ceil(this.remainingMs / 1000))}s left`, width)))

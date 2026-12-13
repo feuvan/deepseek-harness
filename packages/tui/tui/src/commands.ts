@@ -14,6 +14,7 @@ import { REASONING_LEVELS } from './reasoning.ts'
 import type { BusyEnter } from './config.ts'
 import type { TerminalCommand } from './contribution.ts'
 import { CARD_MODES } from './cards.ts'
+import { TuiError } from './error.ts'
 
 /** Terminal-local controls the composer owns instead of dispatching to the agent. */
 export interface LocalCommands {
@@ -148,7 +149,7 @@ export class Composer {
    */
   registerCommand(command: TerminalCommand): () => void {
     if (this.locals[command.name] !== undefined || this.contributed.has(command.name)) {
-      throw new Error(`terminal-ui: command "/${command.name}" is already registered`)
+      throw new TuiError('TUI_COMMAND_EXISTS', `terminal-ui: command "/${command.name}" is already registered`)
     }
     this.contributed.set(command.name, command)
     return () => { this.contributed.delete(command.name) }

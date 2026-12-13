@@ -126,6 +126,7 @@ const en = {
     /** Display names for the shipped presets; the id is the fallback. */
     names: {
       standard: 'Standard',
+      chat: 'Chat',
       ptc: 'PTC',
       minimal: 'Minimal',
       cordis: 'Cordis',
@@ -133,6 +134,7 @@ const en = {
     /** One-line descriptions for the shipped presets. */
     descriptions: {
       standard: 'Full coding tools, plan mode, goals, subagents, and skills.',
+      chat: 'Web search and link reading without file or command tools.',
       ptc: 'Standard tools plus the PTC runtime and workflow tooling.',
       minimal: 'A compact prompt with files, a persistent shell, and compaction.',
       cordis: 'Standard tools plus the Cordis self-modification tools and skills.',
@@ -1047,12 +1049,14 @@ export const chinese: Copy = {
   preset: {
     names: {
       standard: '标准',
+      chat: '聊天',
       ptc: 'PTC',
       minimal: '精简',
       cordis: 'Cordis',
     },
     descriptions: {
       standard: '完整编码工具、计划模式、目标、子代理与技能。',
+      chat: '联网搜索与阅读链接，不读写文件也不运行命令。',
       ptc: '标准工具加上 PTC 运行时与工作流工具。',
       minimal: '精简提示，只含文件工具、持久 shell 与压缩。',
       cordis: '标准工具加上 Cordis 自我修改工具与技能。',

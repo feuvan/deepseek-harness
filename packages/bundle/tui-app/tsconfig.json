@@ -43,6 +43,9 @@
     },
     {
       "path": "../../tui/tui"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

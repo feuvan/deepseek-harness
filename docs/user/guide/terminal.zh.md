@@ -114,13 +114,13 @@ Ctrl+V 把系统剪贴板中的图片附加到下一条提示，前提是所选�
 
 ## Agent preset
 
-终端组装与 Desktop、Web 相同的四个内置 agent preset：`standard`（默认）、`ptc`、`minimal`、`cordis`。新启动默认运行 `standard`；加 `--preset <id>` 可改用其他 preset：
+终端组装与 Desktop、Web 相同的五个内置 agent preset：`standard`（默认）、`chat`、`ptc`、`minimal`、`cordis`。新启动默认运行 `standard`；加 `--preset <id>` 可改用其他 preset：
 
 ```sh
 dsh tui --preset ptc
 ```
 
-`/preset` 列出四项及一行说明并标记当前项。第一轮开始前选择会重新组装该会话并记录 `agent-preset/selected`；第一轮开始后组合固定，`/preset` 会提示已锁定。`/status` 显示当前 preset。在 Desktop 或 Web 下用这些 preset 创建的会话可以在这里恢复，反之亦然。
+`/preset` 列出五项及一行说明并标记当前项。第一轮开始前选择会重新组装该会话并记录 `agent-preset/selected`；第一轮开始后组合固定，`/preset` 会提示已锁定。`/status` 显示当前 preset。在 Desktop 或 Web 下用这些 preset 创建的会话可以在这里恢复，反之亦然。
 
 ## Agent Teams
 

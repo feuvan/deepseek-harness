@@ -162,7 +162,8 @@ export class TeamController {
     const sessionId = SessionId(member.id)
     try {
       using observation = await query.observeSession(sessionId, { projectionMode: 'all' })
-      const lines = [...observation.events].flatMap((event) => {
+      const events = await observation.data.readEvents()
+      const lines = [...events].flatMap((event) => {
         const line = formatEvent(event)
         return line === undefined ? [] : [line]
       })

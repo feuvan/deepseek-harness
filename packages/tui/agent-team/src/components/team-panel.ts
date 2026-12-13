@@ -318,16 +318,20 @@ export class TeamPanel implements Component {
    */
   private taskLine(task: TeamTaskRow, width: number): string {
     const palette = this.palette
-    const status = task.status === 'completed'
-      ? { glyph: palette.success('✓'), label: copy.team.statuses.completed }
-      : task.status === 'in_progress'
-        ? { glyph: palette.accent('●'), label: copy.team.statuses.inProgress }
-        : task.ready
-          ? { glyph: palette.dim('○'), label: copy.team.statuses.pending }
-          : { glyph: palette.warning('⊘'), label: copy.team.statuses.pending }
-    const readiness = task.status !== 'pending'
-      ? ''
-      : task.ready ? ` · ${copy.team.readyLabel}` : ` · ${copy.team.blockedLabel}`
+    let status: { glyph: string; label: string }
+    if (task.status === 'completed') {
+      status = { glyph: palette.success('✓'), label: copy.team.statuses.completed }
+    } else if (task.status === 'in_progress') {
+      status = { glyph: palette.accent('●'), label: copy.team.statuses.inProgress }
+    } else if (task.ready) {
+      status = { glyph: palette.dim('○'), label: copy.team.statuses.pending }
+    } else {
+      status = { glyph: palette.warning('⊘'), label: copy.team.statuses.pending }
+    }
+    let readiness = ''
+    if (task.status === 'pending') {
+      readiness = task.ready ? ` · ${copy.team.readyLabel}` : ` · ${copy.team.blockedLabel}`
+    }
     const owner = ` · ${copy.team.owner}: ${task.ownerName === undefined ? copy.team.unowned : `@${displayText(task.ownerName)}`}`
     const fixed = visibleWidth(`${status.glyph} ${status.label}${readiness}${owner}`)
     const subject = truncateToWidth(displayText(task.subject), Math.max(8, width - fixed - 3))
@@ -342,10 +346,12 @@ export class TeamPanel implements Component {
    */
   private detailLines(task: TeamTaskRow, width: number): string[] {
     const palette = this.palette
-    const status = task.status === 'completed'
-      ? copy.team.statuses.completed
-      : task.status === 'in_progress' ? copy.team.statuses.inProgress : copy.team.statuses.pending
-    const readiness = task.status !== 'pending' ? '' : task.ready ? copy.team.readyLabel : copy.team.blockedLabel
+    let status: string
+    if (task.status === 'completed') status = copy.team.statuses.completed
+    else if (task.status === 'in_progress') status = copy.team.statuses.inProgress
+    else status = copy.team.statuses.pending
+    let readiness = ''
+    if (task.status === 'pending') readiness = task.ready ? copy.team.readyLabel : copy.team.blockedLabel
     const lines = [
       palette.heading(truncateToWidth(displayText(task.subject), width)),
       truncateToWidth(`  ${copy.team.taskDetailStatus}: ${status}${readiness === '' ? '' : ` · ${readiness}`}`, width),

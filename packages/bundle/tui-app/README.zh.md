@@ -33,13 +33,13 @@ dsh tui --preset ptc
 dsh tui --resume session-<id>
 ```
 
-首次启动会像其他具名 profile 一样，从随附模板在 `$DSH_HOME/profiles/tui` 下初始化 `tui` profile。新会话运行在 agent preset 下：随附四个为 `standard`（默认）、`ptc`、`minimal`、`cordis`，与 Desktop、Web 一致；`--preset <id>` 可在第一轮开始前选择其他 preset。`/preset` 列出它们并切换当前会话，直到第一轮开始。`--resume` 接受精确的会话标识；运行会拒绝未知标识、subagent 或 fork 的会话、没有记录 agent preset 的会话（更早的无 preset 终端启动）、`--preset` 与已记录 preset 冲突的会话，以及记录在另一个工作目录中的会话。
+首次启动会像其他具名 profile 一样，从随附模板在 `$DSH_HOME/profiles/tui` 下初始化 `tui` profile。新会话运行在 agent preset 下：随附五个为 `standard`（默认）、`chat`、`ptc`、`minimal`、`cordis`，与 Desktop、Web 一致；`--preset <id>` 可在第一轮开始前选择其他 preset。`/preset` 列出它们并切换当前会话，直到第一轮开始。`--resume` 接受精确的会话标识；运行会拒绝未知标识、subagent 或 fork 的会话、没有记录 agent preset 的会话（更早的无 preset 终端启动）、`--preset` 与已记录 preset 冲突的会话，以及记录在另一个工作目录中的会话。
 
 `dsh tui --help` 打印应用自己的帮助并在占用终端前退出。非交互启动会在进入屏幕前失败，并指出 `dsh --profile headless "<task>"`。
 
 在终端内，`/sessions` 列出已存的顶层会话，`/resume <id>` 恢复精确标识；两者与 `--resume` 使用同一启动路径。启动器提供 `ctx.appRelaunch` 时，`tui-startup` 发布 `terminalSessionHandoff`；交接保留启动器的 profile、patch 覆盖层与环境，去掉先前的 `--resume`/`--preset` 参数，并在目标会话记录的工作区重新执行同一调用。启动器不支持原地重启时不提供交接，终端会说明该会话仍可从命令行恢复。
 
-该 profile 继承 `dsh-base` 的 host 平面，并用与 Web profile 相同的四个 preset 声明替换其 agent 平面，因此在任一界面创建的 preset 会话都能在另一界面恢复。与 base 的差别只有部署 persona 与终端相关条目。
+该 profile 继承 `dsh-base` 的 host 平面，并用与 Web profile 相同的五个 preset 声明替换其 agent 平面，因此在任一界面创建的 preset 会话都能在另一界面恢复。与 base 的差别只有部署 persona 与终端相关条目。
 
 [Agent Teams 界面](../../tui/agent-team/README.zh.md)随本 bundle 加载。Team 模式是按根会话保存的开关，默认关闭；根会话 `/config` 的模型与推理强度分区中的**使用智能体团队**开关无需修改 profile 即可为该会话树开启协作。Team 模式开启后，`/team` 打开只读的 Members 与 Shared tasks dock，会话拥有 teammate 或任务后，编辑器上方的状态行随之出现。
 
@@ -94,7 +94,7 @@ patch 按顺序插入五个界面条目。`tui-startup`（`./startup` 入口）�
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Schedule 工具需要 Web host。** preset 声明逐字复制自 Web，而 Web 的 `schedule` host 条目依赖 API session controller；终端不组装该 controller，因此 preset 的 `tool-schedule` 条目在这里不会注册工具。
-- **preset 组装是副本。** `presets/` 下的四个声明是 Web bundle 文件的逐字节副本；一旦漂移，parity 测试会失败。
+- **preset 组装是副本。** `presets/` 下的五个声明是 Web bundle 文件的逐字节副本；一旦漂移，parity 测试会失败。
 - **终端配置可热更新。** Profile patch 与插件开关通过 HMR 生效；volatile 终端设置（`color`、`animation`、`previewLines`、`windowBlocks`、`title`、`locale`、`busyEnter`）可在 `/config` 中编辑并更新运行中的终端；`screen` 保持只读，在 profile 中修改时会重新挂载终端表面。
 - **恢复会替换进程。** `/sessions` 与 `/resume` 依赖启动器的 `ctx.appRelaunch`；没有该能力时终端仍列出会话，但会提示使用命令行。每次切换都会重跑同一 profile 调用，因此仅运行时状态（打开的面板、进行中的诊断）会重启，而已记录的会话状态会回放。
 - **Windows 未由随附验收通道验证。** PTY profile 验收运行在 POSIX 主机上。

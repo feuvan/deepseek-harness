@@ -320,7 +320,9 @@ export class ToolCardBlock implements Component {
     if (mode === 'hidden') return []
     const palette = this.context.palette
     const glyph = this.settled ? '●' : '○'
-    const tone = this.failed ? 'error' : this.settled ? 'success' : 'warning'
+    let tone: 'error' | 'success' | 'warning' = 'warning'
+    if (this.failed) tone = 'error'
+    else if (this.settled) tone = 'success'
     const title = this.title()
     const header = `${glyph} ${copy.card.tool} / ${displayText(this.name)}${title === undefined ? '' : ` · ${displayText(title)}`}`
     const lines = [palette[tone](truncateToWidth(header, width))]
@@ -425,10 +427,15 @@ export class ToolCardBlock implements Component {
         : diffLines(diff.oldText, diff.newText)
       for (const change of changes) {
         if (lines.length >= MAX_BODY_LINES) break
-        const prefix = change.added ? '+' : change.removed ? '-' : ' '
-        const tone = change.added
-          ? (text: string) => palette.diffAdd(text)
-          : change.removed ? (text: string) => palette.diffRemove(text) : (text: string) => palette.dim(text)
+        let prefix = ' '
+        let tone: (text: string) => string = text => palette.dim(text)
+        if (change.added) {
+          prefix = '+'
+          tone = text => palette.diffAdd(text)
+        } else if (change.removed) {
+          prefix = '-'
+          tone = text => palette.diffRemove(text)
+        }
         const body = change.value.endsWith('\n') ? change.value.slice(0, -1) : change.value
         for (const line of body.split('\n')) {
           if (lines.length >= MAX_BODY_LINES) break

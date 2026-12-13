@@ -159,7 +159,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Agent Teams 视图是终端本地视图。** teammate transcript 只读（不能驱动对话），任务板没有变更控件；创建、更新任务与发消息仍由 Team 工具和会话完成，`/config` 开关只保存根会话的模式。把 teammate 作为主会话打开仍属于 Web/Desktop 流程。
-- **preset 由组合包提供。** 终端本身只读取并切换已组装的 preset 注册表；随附的 `@deepseek-ai/dsh-tui-app` 组合包声明四个内置 preset，默认 `standard`。
+- **preset 由组合包提供。** 终端本身只读取并切换已组装的 preset 注册表；随附的 `@deepseek-ai/dsh-tui-app` 组合包声明五个内置 preset，默认 `standard`。
 - **没有剪贴板图片粘贴，也没有内联图片渲染。** 图片通过 `@` 提及命名后附加；已附加或收到的图片块渲染为带标签的占位符，而不是像素。随附组合包不选择 PTC 模式。
 - **恢复需要启动器交接。** `/sessions` 与 `/resume` 通过应用外壳的 `terminalSessionHandoff` 替换进程；没有该能力的组合仍可列出会话，但不能切换，并会提示使用命令行。选择器显示记录的标题、工作区与 preset，不显示逐轮结果，也不提供全文搜索。
 - **贡献 seam，单一 dock。** 插件可通过 `ctx.terminalUi` 注册紧凑状态行、slash 命令，并打开一个底部 dock 组件；布局、输入路由与单一 dock 所有权仍由终端持有（问题、审批、`/config` 等内建界面共用该槽位）。

@@ -7,7 +7,7 @@ import { Composer, type ComposerDeps, type LocalCommands } from '../../src/comma
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { chinese, copy, setCopyLocale } from '../../src/copy.ts'
-import { mountSessions } from '../support/fakes.ts'
+import { createSession, mountSessions } from '../support/fakes.ts'
 import {
   agentDouble, commandsDouble, freshContext, type AgentDouble, type CommandsDouble,
 } from './harness.ts'
@@ -50,7 +50,7 @@ async function composerHarness(options: {
 } = {}): Promise<ComposerHarness> {
   const ctx = freshContext()
   await mountSessions(ctx)
-  const session = ctx.sessions.create(SessionId('composer-session'))
+  const session = createSession(ctx, SessionId('composer-session'))
   const agent = agentDouble({ session, ...(options.status === undefined ? {} : { status: options.status }) })
   const commands = commandsDouble({
     ...(options.descriptors === undefined ? {} : { descriptors: options.descriptors }),
@@ -473,7 +473,7 @@ describe('Composer.statusLines', () => {
   it('reports the Session, model, and status facts', async () => {
     const ctx = freshContext()
     await mountSessions(ctx)
-    const session = ctx.sessions.create(SessionId('status-session'), { meta: { origin: 'subagent' } })
+    const session = createSession(ctx, SessionId('status-session'), { meta: { origin: 'subagent' } })
     const agent = agentDouble({ session, status: 'running', options: { provider: 'prov', model: 'mod' } })
     const composer = new Composer({
       ctx,
@@ -772,7 +772,7 @@ describe('Composer.statusLines provider fallback', () => {
   it('renders a dash when the Agent carries no provider route', async () => {
     const ctx = freshContext()
     await mountSessions(ctx)
-    const session = ctx.sessions.create(SessionId('no-provider-session'))
+    const session = createSession(ctx, SessionId('no-provider-session'))
     const agent = agentDouble({ session, options: { model: 'mod' } })
     const composer = new Composer({
       ctx,

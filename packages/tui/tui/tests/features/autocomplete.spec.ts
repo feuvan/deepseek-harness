@@ -5,7 +5,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference'
 import { TerminalAutocompleteProvider, type TerminalAutocompleteDeps } from '../../src/autocomplete.ts'
 import { copy } from '../../src/copy.ts'
-import { mountSessions, testAgent, testContext } from '../support/fakes.ts'
+import { createSession, mountSessions, testAgent, testContext } from '../support/fakes.ts'
 
 const CWD = '/nonexistent-terminal-base'
 
@@ -43,7 +43,7 @@ async function autocompleteHarness(options: {
   const ctx = testContext()
   ctx.provide('commands', { list: () => [], execute: async () => undefined })
   await mountSessions(ctx)
-  const session = ctx.sessions.create(SessionId('autocomplete-session'))
+  const session = createSession(ctx, SessionId('autocomplete-session'))
   const presented = testAgent({ session })
   const calls: ListCall[] = []
   const commands: { name: string; description?: string }[] = [

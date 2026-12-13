@@ -85,9 +85,9 @@ export class Footer implements Component {
     if (state.cacheRate !== undefined) segments.push(segment('cache', palette.dim(`cache ${String(Math.round(state.cacheRate * 100))}%`)))
     if (state.contextPercent !== undefined) segments.push(segment('ctx', palette.dim(`ctx ${String(Math.round(state.contextPercent * 100))}%`)))
     if (state.permission !== undefined) segments.push(segment('permission', palette.dim(displayText(state.permission))))
-    const status = state.status !== copy.status.running
-      ? palette.dim(state.status)
-      : state.statusPhase === undefined ? palette.warning(state.status) : palette.sweep(state.status, state.statusPhase)
+    let status: string
+    if (state.status !== copy.status.running) status = palette.dim(state.status)
+    else status = state.statusPhase === undefined ? palette.warning(state.status) : palette.sweep(state.status, state.statusPhase)
     segments.push(segment('status', status))
     if (state.elapsedSeconds !== undefined) segments.push(segment('elapsed', palette.dim(`${String(state.elapsedSeconds)}s`)))
     const separator = palette.dim(' · ')

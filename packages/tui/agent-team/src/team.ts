@@ -87,7 +87,7 @@ export interface TeamSummary {
  */
 export function readTeamProjection(ctx: Context, agent: Agent | undefined): TeamProjection | undefined {
   if (agent === undefined) return undefined
-  const team = ctx.get('sessionProjections')?.snapshot(agent.session).values.agentTeam
+  const team = ctx.get('sessionProjections')?.getProjections(agent.session).values.agentTeam
   return team === undefined ? undefined : presentTeam(team)
 }
 
@@ -133,7 +133,7 @@ function presentTask(task: TeamTaskView, status: Exclude<TeamTaskView['status'],
  */
 export function readMemberCatalog(ctx: Context, agent: Agent | undefined): readonly TeamMemberRow[] {
   if (agent === undefined) return []
-  const entries = ctx.get('sessionProjections')?.snapshot(agent.session).values.subagentCatalog
+  const entries = ctx.get('sessionProjections')?.getProjections(agent.session).values.subagentCatalog
   return entries === undefined ? [] : entries.map(entry => catalogMember(entry))
 }
 

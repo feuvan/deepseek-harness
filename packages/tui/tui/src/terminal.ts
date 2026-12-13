@@ -10,6 +10,7 @@ import {
   ProcessTerminal, TuiAltScreen, TuiMainScreen, isKeyRelease, type ProgramStatus, type Terminal, type TUI,
 } from '@earendil-works/pi-tui'
 import { copy } from './copy.ts'
+import { TuiError } from './error.ts'
 
 /**
  * DECSET 1007 turns wheel input into arrow keys in the alternate screen.
@@ -106,7 +107,8 @@ class InterceptingTerminal implements Terminal {
  */
 export function assertInteractiveTerminal(stdinIsTty: boolean | undefined, stdoutIsTty: boolean | undefined): void {
   if (stdinIsTty && stdoutIsTty) return
-  throw new Error(
+  throw new TuiError(
+    'TUI_NOT_INTERACTIVE',
     'terminal-ui requires an interactive terminal: stdin and stdout must both be TTYs. '
     + 'For non-interactive runs use `dsh --profile headless "<task>"`.',
   )

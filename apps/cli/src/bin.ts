@@ -47,7 +47,7 @@ function createRelaunch(
       }),
       process.env,
     )
-    throw new Error('dsh: process replacement returned unexpectedly')
+    throw /* plain-error: process.execve replaces the process image and returns only on an OS contract breach. */ new Error('dsh: process replacement returned unexpectedly')
   }
 }
 

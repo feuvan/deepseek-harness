@@ -114,13 +114,13 @@ The terminal ships English and Chinese copy. Set `locale` on the `terminal-ui` r
 
 ## Agent presets
 
-The terminal composes the same four built-in agent presets as Desktop and Web: `standard` (the default), `ptc`, `minimal`, and `cordis`. A fresh launch runs under `standard`; add `--preset <id>` to start under another one:
+The terminal composes the same five built-in agent presets as Desktop and Web: `standard` (the default), `chat`, `ptc`, `minimal`, and `cordis`. A fresh launch runs under `standard`; add `--preset <id>` to start under another one:
 
 ```sh
 dsh tui --preset ptc
 ```
 
-`/preset` lists the four with one-line descriptions and marks the current one. Choosing a preset before the first turn recomposes that Session and records `agent-preset/selected`; after the first turn the composition is fixed and `/preset` reports that it is locked. `/status` shows the current preset. Sessions created in Desktop or Web under any of these presets resume here, and Sessions created here resume there.
+`/preset` lists the five with one-line descriptions and marks the current one. Choosing a preset before the first turn recomposes that Session and records `agent-preset/selected`; after the first turn the composition is fixed and `/preset` reports that it is locked. `/status` shows the current preset. Sessions created in Desktop or Web under any of these presets resume here, and Sessions created here resume there.
 
 ## Agent Teams
 

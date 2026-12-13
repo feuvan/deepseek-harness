@@ -32,7 +32,7 @@ interface PatchRow {
 const root = fileURLToPath(new URL('..', import.meta.url))
 const baseRoot = fileURLToPath(new URL('../../base/', import.meta.url))
 const webRoot = fileURLToPath(new URL('../../web-app/', import.meta.url))
-const PRESET_IDS = ['standard', 'ptc', 'minimal', 'cordis'] as const
+const PRESET_IDS = ['standard', 'chat', 'ptc', 'minimal', 'cordis'] as const
 
 /** The published manifest, read from the bundle root. */
 const manifest = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
@@ -73,6 +73,7 @@ describe('dsh-tui-app bundle', () => {
     expect(manifest.dsh?.bundle?.patch).toEqual([
       './cordis.patch.yml',
       './presets/standard.patch.yml',
+      './presets/chat.patch.yml',
       './presets/ptc.patch.yml',
       './presets/minimal.patch.yml',
       './presets/cordis.patch.yml',

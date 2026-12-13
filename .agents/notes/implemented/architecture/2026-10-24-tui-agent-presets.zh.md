@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-`@deepseek-ai/dsh-tui-app` 组装与 `@deepseek-ai/dsh-web-app` 相同的 realm：禁用 base 的 agent 平面条目，插入 preset 需要的进程级 host 条目（`subagent-model-selection-settings`、`cordis-host-runner`），启用默认 `standard` 的 `agent-preset-registry`，并在自身 patch 之后列出四个 `@deepseek-ai/dsh-agent-preset` 声明。`presets/` 下的声明是 Web bundle 文件的逐字节副本；包测试在漂移时失败，因为 bundle patch 路径是包相对的，抽成共享 bundle 会改变既有 Web profile 解析 preset 条目的方式。
+`@deepseek-ai/dsh-tui-app` 组装与 `@deepseek-ai/dsh-web-app` 相同的 realm：禁用 base 的 agent 平面条目，插入 preset 需要的进程级 host 条目（`subagent-model-selection-settings`、`cordis-host-runner`），启用默认 `standard` 的 `agent-preset-registry`，并在自身 patch 之后列出五个 `@deepseek-ai/dsh-agent-preset` 声明。`presets/` 下的声明是 Web bundle 文件的逐字节副本；包测试在漂移时失败，因为 bundle patch 路径是包相对的，抽成共享 bundle 会改变既有 Web profile 解析 preset 条目的方式。
 
 Agent 所有者为新会话解析 `--preset` 或注册表默认值，在 Agent setup 中挂载 preset 并记录到创建调用。恢复会话时从会话 header 与 `agent-preset/selected` 解析 preset，拒绝缺少记录（更早的无 preset 终端会话）或与 `--preset` 冲突的会话，挂载已记录的 preset，并在取得写租约后再次校验 preset。
 
@@ -22,7 +22,7 @@ Agent 所有者为新会话解析 `--preset` 或注册表默认值，在 Agent s
 
 ## 后果
 
-新的终端会话默认 `standard`，每个会话都记录自己的 preset，因此 Desktop、Web 与终端可以在相同的四个声明下互相打开会话。更早终端版本创建的会话没有记录 preset，会被带有可操作提示地拒绝；[升级指南](../../../../docs/upgrade-guide/v0.2.1-rc.2/tui-agent-presets/guide.zh.md)负责该迁移。终端不组装 Web 的 API session controller，因此 preset 的 `schedule` 条目在这里不注册工具；组合包 README 记录了这一限制。修改随附声明时必须同时更新两份副本，否则 parity 测试失败。
+新的终端会话默认 `standard`，每个会话都记录自己的 preset，因此 Desktop、Web 与终端可以在相同的五个声明下互相打开会话。更早终端版本创建的会话没有记录 preset，会被带有可操作提示地拒绝；[升级指南](../../../../docs/upgrade-guide/v0.2.1-rc.2/tui-agent-presets/guide.zh.md)负责该迁移。终端不组装 Web 的 API session controller，因此 preset 的 `schedule` 条目在这里不注册工具；组合包 README 记录了这一限制。修改随附声明时必须同时更新两份副本，否则 parity 测试失败。
 
 ## 考虑的备选方案
 

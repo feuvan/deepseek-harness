@@ -40,9 +40,8 @@ export class StderrCapture {
       encoding?: BufferEncoding | ((error?: Error | null) => void),
       callback?: (error?: Error | null) => void,
     ): boolean => {
-      const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(
-        typeof encoding === 'string' ? encoding : 'utf8',
-      )
+      const decodedEncoding: BufferEncoding = typeof encoding === 'string' ? encoding : 'utf8'
+      const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(decodedEncoding)
       this.push(text)
       const done = typeof encoding === 'function' ? encoding : callback
       done?.()

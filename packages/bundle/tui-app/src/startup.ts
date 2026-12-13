@@ -53,7 +53,7 @@ function tuiCommand(): Command {
     .description('Run the DeepSeek Harness agent in a full-screen terminal interface.')
     .helpOption('-h, --help', 'show this help')
     .option('--resume <id>', 'resume the persisted Session with this id')
-    .option('--preset <id>', 'agent preset for a fresh Session (standard, ptc, minimal, cordis)')
+    .option('--preset <id>', 'agent preset for a fresh Session (standard, chat, ptc, minimal, cordis)')
     .addHelpText('after', `
 Examples:
   dsh tui                       start a fresh Session in the terminal
@@ -102,7 +102,7 @@ function provideSessionHandoff(ctx: Context): void {
     async resume(sessionId, cwd) {
       /* v8 ignore next -- the launcher provides cmdlineArgs before this row mounts */
       await relaunch.relaunch(resumeArguments(ctx.cmdlineArgs?.get() ?? [], sessionId), cwd)
-      throw new Error('tui-startup: the launcher returned from process replacement')
+      throw /* plain-error: appRelaunch.relaunch is typed Promise<never> and replaces the process image. */ new Error('tui-startup: the launcher returned from process replacement')
     },
   }
   ctx.provide(SESSION_HANDOFF_SERVICE, handoff)

@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { LlmAttemptId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { TurnEndReason } from '@deepseek-ai/dsh-session'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { TerminalTranscript, parseToolArguments } from '../../src/transcript.ts'
 import type { TerminalTranscriptDeps } from '../../src/transcript.ts'
 import { copy } from '../../src/copy.ts'
-import { testTool } from '../support/fakes.ts'
+import { detachedSession, testTool } from '../support/fakes.ts'
 import {
   assistantAttempt, assistantMessage, commandDone, commandRun, compactionEnd,
   compactionSummary, sessionTitle, toolCall, toolResult, turnEnd, turnStart, userMessage,
@@ -49,7 +49,7 @@ function transcriptHarness(overrides: Partial<TerminalTranscriptDeps> = {}): Tra
  * @param transcript - the transcript.
  */
 function bindAgent(transcript: TerminalTranscript): void {
-  transcript.setAgent(agentDouble({ session: Session.create(SessionId('transcript-agent')) }).agent)
+  transcript.setAgent(agentDouble({ session: detachedSession(SessionId('transcript-agent')) }).agent)
 }
 
 /** @returns the rendered text of a transcript's block container. */

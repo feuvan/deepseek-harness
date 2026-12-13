@@ -12,7 +12,7 @@ import {
 } from '../../src/mentions.ts'
 import { copy } from '../../src/copy.ts'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { mountSessions, testAgent, testContext } from '../support/fakes.ts'
+import { createSession, mountSessions, testAgent, testContext } from '../support/fakes.ts'
 
 /** One admission request: the message parts handed to the attachment store. */
 type AdmissionInput = readonly AttachmentAdmissionPart[]
@@ -430,7 +430,7 @@ describe('mention helpers', () => {
   it('uses the presented Session working directory', async () => {
     const ctx = new Context()
     await mountSessions(ctx)
-    const session = ctx.sessions.create(SessionId('with-cwd'), { meta: { cwd: '/workspace/mentions' } })
+    const session = createSession(ctx, SessionId('with-cwd'), { meta: { cwd: '/workspace/mentions' } })
     const { agent } = testAgent({ session })
 
     expect(mentionCwd(agent)).toBe('/workspace/mentions')

@@ -10,7 +10,7 @@ The terminal profile mounted the base agent-plane rows directly and refused Sess
 
 ## Decision
 
-`@deepseek-ai/dsh-tui-app` composes the same realm as `@deepseek-ai/dsh-web-app`: it disables the base agent-plane rows, inserts the process-global rows presets read (`subagent-model-selection-settings`, `cordis-host-runner`), enables `agent-preset-registry` with `default: standard`, and lists four `@deepseek-ai/dsh-agent-preset` declarations after its own patch. The declaration files under `presets/` are byte-identical copies of the Web bundle's files; a package test fails when they drift, because bundle patch paths are package-relative and a shared bundle would change how existing Web profiles resolve their preset rows.
+`@deepseek-ai/dsh-tui-app` composes the same realm as `@deepseek-ai/dsh-web-app`: it disables the base agent-plane rows, inserts the process-global rows presets read (`subagent-model-selection-settings`, `cordis-host-runner`), enables `agent-preset-registry` with `default: standard`, and lists five `@deepseek-ai/dsh-agent-preset` declarations after its own patch. The declaration files under `presets/` are byte-identical copies of the Web bundle's files; a package test fails when they drift, because bundle patch paths are package-relative and a shared bundle would change how existing Web profiles resolve their preset rows.
 
 The Agent owner resolves`--preset` or the registry default for a fresh Session, mounts the preset in the Agent setup, and records it on the create call. A resume resolves the preset from the Session header advanced by `agent-preset/selected`, refuses a missing record (an earlier preset-less terminal Session) or a conflicting `--preset`, mounts the recorded preset, and re-checks the preset after acquiring the writer.
 
@@ -22,7 +22,7 @@ The terminal plugin stays presentation-only: `/preset` lists the registry, marks
 
 ## Consequences
 
-Fresh terminal Sessions default to `standard` and every Session records its preset, so Desktop, Web, and the terminal can open each other's Sessions under the same four declarations. Sessions from earlier terminal releases have no recorded preset and are rejected with an actionable message; [the upgrade guide](../../../../docs/upgrade-guide/v0.2.1-rc.2/tui-agent-presets/guide.md) owns that migration. The terminal does not compose the Web's API session controller, so the preset `schedule` row registers no tools here; the bundle README records that limitation. Changing a shipped declaration must update both copies or the parity test fails.
+Fresh terminal Sessions default to `standard` and every Session records its preset, so Desktop, Web, and the terminal can open each other's Sessions under the same five declarations. Sessions from earlier terminal releases have no recorded preset and are rejected with an actionable message; [the upgrade guide](../../../../docs/upgrade-guide/v0.2.1-rc.2/tui-agent-presets/guide.md) owns that migration. The terminal does not compose the Web's API session controller, so the preset `schedule` row registers no tools here; the bundle README records that limitation. Changing a shipped declaration must update both copies or the parity test fails.
 
 ## Alternatives considered
 

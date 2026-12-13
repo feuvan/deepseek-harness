@@ -333,7 +333,7 @@ describe('TeamController teammate transcript', () => {
     })
     void installed.harness.ui.commands.get('team')?.run(undefined)
     dockComponent(installed).handleInput('\r')
-    await waitFor(() => installed.harness.services.observed.length === 1)
+    await waitFor(() => installed.harness.services.observed.length === 1 && dockText(installed).includes(copy.team.memberTitle('reviewer')))
 
     expect(installed.harness.services.observed[0]).toEqual({
       sessionId: 'teammate-1',

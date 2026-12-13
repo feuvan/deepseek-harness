@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Component } from '@earendil-works/pi-tui'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { AskUserQuestionAnswer, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
@@ -10,6 +10,7 @@ import {
   ModalHost, registerApprovalAnswerer, registerQuestionAnswerer, type InteractionDeps, type InteractionDock,
 } from '../../src/interactions.ts'
 import { createPalette } from '../../src/palette.ts'
+import { detachedSession } from '../support/fakes.ts'
 import { agentDouble, freshContext, plainMarkdownTheme, userQuestionsDouble, type AgentDouble } from './harness.ts'
 
 /** The fallback answer a delegated waterfall returns. */
@@ -47,7 +48,7 @@ function dockDouble(): DockDouble {
 
 /** A test agent whose session identity is not the terminal's. */
 function foreignAgent(): Agent {
-  const session = Session.create(SessionId('foreign-session'))
+  const session = detachedSession(SessionId('foreign-session'))
   return agentDouble({ session }).agent
 }
 
@@ -100,7 +101,7 @@ interface QuestionHarness {
 function questionHarness(options: {
   attachWait?: () => AsyncIterable<{ remainingMs: number }>
 } = {}): QuestionHarness {
-  const session = Session.create(SessionId('session-test'))
+  const session = detachedSession(SessionId('session-test'))
   const agent = agentDouble({ session })
   const ctx = freshContext({
     userQuestions: userQuestionsDouble(options.attachWait ?? emptyWait),
@@ -144,7 +145,7 @@ interface ApprovalHarness {
  * @returns the harness.
  */
 function approvalHarness(): ApprovalHarness {
-  const session = Session.create(SessionId('session-test'))
+  const session = detachedSession(SessionId('session-test'))
   const agent = agentDouble({ session })
   const ctx = freshContext()
   const presenter = dockDouble()

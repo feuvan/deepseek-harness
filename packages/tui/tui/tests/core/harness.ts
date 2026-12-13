@@ -224,8 +224,10 @@ export function commandsDouble(options: CommandsDoubleOptions = {}): CommandsDou
 export interface ObservationDouble {
   /** The observed Session header. */
   readonly header?: SessionHeader
-  /** The exact replayed events. */
-  readonly events: readonly SessionEvent[]
+  /** Read-only Session data reader. */
+  readonly data: {
+    readEvents(): Promise<readonly SessionEvent[]>
+  }
   /** Release the lease. */
   [Symbol.dispose](): void
 }
@@ -237,7 +239,7 @@ export interface ObservationDouble {
  * @returns the lease.
  */
 export function observation(events: readonly SessionEvent[], header?: SessionHeader): ObservationDouble {
-  return { ...(header === undefined ? {} : { header }), events, [Symbol.dispose]() {} }
+  return { ...(header === undefined ? {} : { header }), data: { readEvents: async () => events }, [Symbol.dispose]() {} }
 }
 
 /** Session-query double. */
@@ -312,10 +314,15 @@ export interface ProjectionsDouble {
   /** The `ctx.sessionProjections` service. */
   readonly service: {
     onChanged(listener: (session: Session) => void): () => void
-    snapshot(session: Session): { asOfSeq: number; values: Record<string, unknown> }
+    getProjections(session: Session): { asOfSeq: number; values: Record<string, unknown> }
+    getProjectionsFromCache?(
+      header: SessionHeader,
+      keys?: readonly string[],
+      options?: { readonly acceptLowerFormatVersion?: boolean },
+    ): { asOfSeq: number; values: Record<string, unknown> } | undefined
     stateOf(session: Session, key: string): unknown
   }
-  /** Values returned by `snapshot`; mutated in place to simulate projection changes. */
+  /** Values returned by `getProjections`; mutated in place to simulate projection changes. */
   readonly values: Record<string, unknown>
   /** Dispatch one change notification to every subscriber. */
   emit(session: Session): void
@@ -336,7 +343,7 @@ export function projectionsDouble(values: Record<string, unknown> = {}): Project
         listeners.add(listener)
         return () => { listeners.delete(listener) }
       },
-      snapshot: () => ({ asOfSeq: 0, values }),
+      getProjections: () => ({ asOfSeq: 0, values }),
       stateOf: (_session, key) => values[key],
     },
     values,

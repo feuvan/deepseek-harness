@@ -8,7 +8,10 @@
 
 import { onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { buildSessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
+import { Session as ConcreteSession } from '@deepseek-ai/dsh-session-store'
 import type { Agent, AgentStatus, Inbox } from '@deepseek-ai/dsh-agent'
 import type { TeamProjection as AgentTeamProjection } from '@deepseek-ai/dsh-agent-team'
 import type { SubagentCatalogEntry, SubagentDescendantListEntry } from '@deepseek-ai/dsh-subagent'
@@ -243,7 +246,15 @@ export function controllerHarness(options: ControllerOptions = {}): ControllerHa
   onTestFinished(async () => { await ctx.fiber.dispose() })
   setCopyLocale(options.locale ?? 'en')
 
-  const session = Session.create(SessionId('lead-session'))
+  const sessionCtx = new Context()
+  onTestFinished(async () => { await sessionCtx.fiber.dispose() })
+  const dataService = new MemorySessionDataService(sessionCtx)
+  const session = ConcreteSession.fromData(dataService.replayDecodedLog({
+    header: buildSessionHeader(SessionId('lead-session')),
+    events: [],
+    inheritedEventCount: SessionLogOffset(0),
+    eventState: 'detached',
+  }), { mode: 'create' })
   const agent = agentDouble(session, 'idle', 'test')
   const ui = fakeUi({
     locale: options.locale ?? 'en',
@@ -263,7 +274,7 @@ export function controllerHarness(options: ControllerOptions = {}): ControllerHa
   }
   if (options.withoutProjections !== true) {
     ctx.provide('sessionProjections', {
-      snapshot: (target: Session) => String(target.id) === String(session.id) ? { values } : { values: {} },
+      getProjections: (target: Session) => String(target.id) === String(session.id) ? { values } : { values: {} },
       onChanged: (listener: (session: unknown, key: string) => void) => {
         listeners.add(listener)
         return () => { listeners.delete(listener) }
@@ -277,7 +288,8 @@ export function controllerHarness(options: ControllerOptions = {}): ControllerHa
       observeSession: async (sessionId: unknown, observationOptions: unknown) => {
         observed.push({ sessionId: String(sessionId), options: observationOptions })
         if (options.queryError !== undefined) throw options.queryError
-        return { events: options.events ?? [], [Symbol.dispose]: () => {} }
+        const events = options.events ?? []
+        return { data: { readEvents: async () => events }, [Symbol.dispose]: () => {} }
       },
     } as never)
   }

@@ -31,7 +31,7 @@ async function statusHarness(options: { cwd?: string; values?: Record<string, un
   const id = SessionId(options.id ?? 'status-session')
   const session = options.cwd === undefined
     ? createSession(ctx, id)
-    : ctx.sessions.create(id, { meta: { cwd: options.cwd } })
+    : createSession(ctx, id, { meta: { cwd: options.cwd } })
   const agent = agentDouble({ session })
   return { ctx, projections, agent }
 }

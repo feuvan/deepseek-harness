@@ -29,7 +29,7 @@ export class BottomAnchor implements Component {
    * @param width - terminal columns available to the child.
    * @returns the padded lines.
    */
-  render(width: number): string[] {
+  render(width: number): readonly string[] {
     const lines = this.child.render(width)
     this.padding ??= Math.max(0, this.rows() - lines.length)
     if (this.padding === 0) return lines

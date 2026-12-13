@@ -84,13 +84,13 @@
       "path": "../../session/session-projection"
     },
     {
-      "path": "../../session/session-projection-cache"
-    },
-    {
       "path": "../../session/session-title"
     },
     {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

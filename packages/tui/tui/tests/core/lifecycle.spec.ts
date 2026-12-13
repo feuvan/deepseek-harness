@@ -36,7 +36,7 @@ import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { AdmittedPromptContentPart, ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentAdmissionPart } from '@deepseek-ai/dsh-attachment/types'
 import { readClipboardImage } from '../../src/clipboard.ts'
-import { mountSessions } from '../support/fakes.ts'
+import { createSession, mountSessions } from '../support/fakes.ts'
 
 vi.mock('../../src/clipboard.ts', () => ({ readClipboardImage: vi.fn() }))
 import { sessionTitle, toolCall, toolResult, userMessage } from '../support/events.ts'
@@ -169,15 +169,11 @@ async function lifecycleHarness(options: LifecycleOptions = {}): Promise<Lifecyc
   if (options.loader === true) services.loader = { await: async () => {} }
   const ctx = freshContext(services)
   await mountSessions(ctx)
-  const session = ctx.sessions.create(SessionId('session-test'), {
-    ...(options.sessionCwd === undefined && options.sessionOrigin === undefined
-      ? {}
-      : {
-        meta: {
-          ...(options.sessionCwd === undefined ? {} : { cwd: options.sessionCwd }),
-          ...(options.sessionOrigin === undefined ? {} : { origin: options.sessionOrigin }),
-        },
-      }),
+  const sessionMeta: { cwd?: string; origin?: 'subagent' } = {}
+  if (options.sessionCwd !== undefined) sessionMeta.cwd = options.sessionCwd
+  if (options.sessionOrigin !== undefined) sessionMeta.origin = options.sessionOrigin
+  const session = createSession(ctx, SessionId('session-test'), {
+    ...(Object.keys(sessionMeta).length === 0 ? {} : { meta: sessionMeta }),
     ...(options.seed === undefined ? {} : { seed: options.seed }),
   })
   const agent = agentDouble({
@@ -187,9 +183,10 @@ async function lifecycleHarness(options: LifecycleOptions = {}): Promise<Lifecyc
   })
   if (options.existingAgent !== false) agents.bind(agent.agent)
 
-  const owned = headlessSession(options.mainScreen === true
-    ? { mainScreen: true }
-    : (options.screen === undefined ? {} : { screen: options.screen }))
+  let headlessOptions: { mainScreen?: boolean; screen?: ScreenMode } = {}
+  if (options.mainScreen === true) headlessOptions = { mainScreen: true }
+  else if (options.screen !== undefined) headlessOptions = { screen: options.screen }
+  const owned = headlessSession(headlessOptions)
   const start = vi.spyOn(owned.session.tui, 'start')
   const requestRender = vi.spyOn(owned.session.tui, 'requestRender')
   const renderNow = vi.spyOn(owned.session.tui, 'renderNow')
@@ -290,7 +287,7 @@ describe('TerminalApp startup', () => {
     const harness = await lifecycleHarness({ existingAgent: false })
     harness.start()
     await Promise.resolve()
-    const foreign = agentDouble({ session: harness.ctx.sessions.create(SessionId('foreign')) }).agent
+    const foreign = agentDouble({ session: createSession(harness.ctx, SessionId('foreign')) }).agent
     harness.ctx.emit('agent/created', { agent: foreign, source: 'startup' })
     harness.ctx.emit('agent/created', { agent: harness.agent.agent, source: 'startup' })
     await harness.awaitStarted()
@@ -1292,7 +1289,7 @@ describe('TerminalApp initial model selection', () => {
       commands: commandsDouble().service,
     })
     await mountSessions(ctx)
-    const session = ctx.sessions.create(SessionId('session-test'))
+    const session = createSession(ctx, SessionId('session-test'))
     agents.bind(agentDouble({ session }).agent)
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
@@ -1313,7 +1310,7 @@ describe('TerminalApp initial model selection', () => {
       commands: commandsDouble().service,
     })
     await mountSessions(ctx)
-    const session = ctx.sessions.create(SessionId('session-test'))
+    const session = createSession(ctx, SessionId('session-test'))
     agents.bind(agentDouble({ session }).agent)
     const owned = headlessSession()
     const start = vi.spyOn(owned.session.tui, 'start')
@@ -1354,12 +1351,17 @@ describe('TerminalApp history replay and live continuity', () => {
   })
 
   it('reports a sequence gap once', async () => {
-    const seed = [userMessage(0, 'seeded prompt')]
-    const harness = await lifecycleHarness({ seed, read: async () => observation(seed) })
+    let observed: readonly SessionEvent[] = []
+    const harness = await lifecycleHarness({ read: async () => observation(observed) })
+    harness.session.append('user/message', userMessage(0, 'seeded prompt').data, { surfaceOp: 'append' })
+    observed = [harness.session.snapshotEvents()[0]!]
+    for (const index of [1, 2, 3, 4]) {
+      harness.session.append('user/message', userMessage(index, `missed-${String(index)}`).data, { surfaceOp: 'append' })
+    }
     harness.start()
     await harness.awaitStarted()
 
-    harness.ctx.emit('session/event', harness.session, userMessage(5, 'gapped prompt'))
+    harness.session.append('user/message', userMessage(5, 'gapped prompt').data, { surfaceOp: 'append' })
     await vi.waitFor(() => {
       expect(harness.transcriptText()).toContain('Transcript gap: events 1..4 are missing.')
     })
@@ -1372,7 +1374,7 @@ describe('TerminalApp history replay and live continuity', () => {
     await harness.awaitStarted()
 
     harness.ctx.emit('session/event', harness.session, userMessage(0, 'duplicate prompt'))
-    harness.ctx.emit('session/event', harness.ctx.sessions.create(SessionId('other')), userMessage(9, 'foreign prompt'))
+    harness.ctx.emit('session/event', createSession(harness.ctx, SessionId('other')), userMessage(9, 'foreign prompt'))
 
     expect(harness.transcriptText()).not.toContain('duplicate prompt')
     expect(harness.transcriptText()).not.toContain('foreign prompt')
@@ -1424,7 +1426,7 @@ describe('TerminalApp history replay and live continuity', () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    const foreign = agentDouble({ session: harness.ctx.sessions.create(SessionId('foreign')) }).agent
+    const foreign = agentDouble({ session: createSession(harness.ctx, SessionId('foreign')) }).agent
 
     harness.ctx.emit('agent/status', { agent: foreign, status: 'running' })
     harness.ctx.emit('agent/assistant-stream', {
@@ -1477,7 +1479,7 @@ describe('TerminalApp live frames and agent lifecycle', () => {
     const afterStatus = harness.terminal.requestRender.mock.calls.length
     harness.projections.emit(harness.session)
     expect(harness.terminal.requestRender.mock.calls.length).toBe(afterStatus + 1)
-    harness.projections.emit(harness.ctx.sessions.create(SessionId('unrelated')))
+    harness.projections.emit(createSession(harness.ctx, SessionId('unrelated')))
     expect(harness.terminal.requestRender.mock.calls.length).toBe(afterStatus + 1)
   })
 
@@ -1485,7 +1487,7 @@ describe('TerminalApp live frames and agent lifecycle', () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    const foreign = agentDouble({ session: harness.ctx.sessions.create(SessionId('foreign')) }).agent
+    const foreign = agentDouble({ session: createSession(harness.ctx, SessionId('foreign')) }).agent
     harness.ctx.emit('agent/disposed', { agent: foreign })
     expect(harness.exit.codes).toEqual([])
 
@@ -1841,7 +1843,7 @@ describe('TerminalApp panel projections and secondary paths', () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    const foreign = agentDouble({ session: harness.ctx.sessions.create(SessionId('foreign')) }).agent
+    const foreign = agentDouble({ session: createSession(harness.ctx, SessionId('foreign')) }).agent
     const observed = harness.query.observed.length
 
     harness.ctx.emit('agent/created', { agent: foreign, source: 'clear' })
@@ -3101,8 +3103,9 @@ function clipboardServices(options: {
     admitPromptContent: async (content: readonly AttachmentAdmissionPart[]): Promise<readonly AdmittedPromptContentPart[]> => {
       admitted.push([...content])
       if (options.admitError !== undefined) throw options.admitError
-      return content.flatMap((part, index): AdmittedPromptContentPart[] => part.type === 'image' && 'data' in part
-        ? [{
+      return content.flatMap((part, index): AdmittedPromptContentPart[] => {
+        if (part.type !== 'image' || !('data' in part)) return []
+        return [{
           type: 'image',
           attachment: {
             attachmentId: AttachmentId(`clipboard-${String(index)}`),
@@ -3113,7 +3116,7 @@ function clipboardServices(options: {
             ...(part.name === undefined ? {} : { name: part.name }),
           },
         }]
-        : [])
+      })
     },
   }
   const llm = llmDouble({
@@ -4228,11 +4231,9 @@ describe('TerminalApp stored Sessions', () => {
     const header = { ...harness.session.header, id: SessionId('session-cold'), cwd: process.cwd(), agentPreset: 'standard' }
     harness.query.listed.push({ header, live: false, persisted: true, formatStatus: 'current' })
     harness.projections.values.title = 'Projected title'
-    harness.ctx.provide('sessionProjectionCache', {
-      cachedSnapshot: (meta: SessionHeader) => ({
-        asOfSeq: 0,
-        values: { title: meta.id === 'session-cold' ? 'Cached title' : undefined },
-      }),
+    harness.projections.service.getProjectionsFromCache = (meta: SessionHeader) => ({
+      asOfSeq: 0,
+      values: { title: meta.id === 'session-cold' ? 'Cached title' : undefined },
     })
     harness.start()
     await harness.awaitStarted()
@@ -4246,9 +4247,7 @@ describe('TerminalApp stored Sessions', () => {
 
   it('falls back to the id when the title cache throws', async () => {
     const { harness } = await storedSessionHarness()
-    harness.ctx.provide('sessionProjectionCache', {
-      cachedSnapshot: () => { throw new Error('cache unavailable') },
-    })
+    harness.projections.service.getProjectionsFromCache = () => { throw new Error('cache unavailable') }
     harness.start()
     await harness.awaitStarted()
 
@@ -4315,17 +4314,17 @@ describe('TerminalApp stored Sessions', () => {
 
   it('uses the live projection title for a listed live Session', async () => {
     const { harness } = await storedSessionHarness()
-    const titled = harness.ctx.sessions.create(SessionId('session-live'), {
+    const titled = createSession(harness.ctx, SessionId('session-live'), {
       meta: { cwd: process.cwd(), agentPreset: 'standard' },
     })
-    const untitled = harness.ctx.sessions.create(SessionId('session-untitled'), {
+    const untitled = createSession(harness.ctx, SessionId('session-untitled'), {
       meta: { cwd: process.cwd(), agentPreset: 'standard' },
     })
     harness.query.listed.push(
       { header: titled.header, live: false, persisted: true, formatStatus: 'current' },
       { header: untitled.header, live: false, persisted: true, formatStatus: 'current' },
     )
-    vi.spyOn(harness.projections.service, 'snapshot').mockImplementation(session => ({
+    vi.spyOn(harness.projections.service, 'getProjections').mockImplementation(session => ({
       asOfSeq: 0,
       values: { title: session.id === titled.id ? 'Live title' : '' },
     }))

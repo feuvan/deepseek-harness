@@ -12,7 +12,6 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { ReasoningEffortId, createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
@@ -23,6 +22,7 @@ import {
 } from '@earendil-works/pi-tui'
 import type { ResolvedConfig } from './config.ts'
 import { copy, setCopyLocale } from './copy.ts'
+import { TuiError } from './error.ts'
 import { RUNNING_ANIMATION_INTERVAL_MS } from './animation.ts'
 import { Composer } from './commands.ts'
 import { Banner } from './components/banner.ts'
@@ -234,7 +234,7 @@ export class TerminalApp {
     const composer = this.composer
     if (composer === undefined) {
       if (this.pendingCommands.some(pending => pending.name === command.name)) {
-        throw new Error(`terminal-ui: command "/${command.name}" is already registered`)
+        throw new TuiError('TUI_COMMAND_EXISTS', `terminal-ui: command "/${command.name}" is already registered`)
       }
       this.pendingCommands.push(command)
       return () => {
@@ -916,7 +916,7 @@ export class TerminalApp {
           }
         },
         saveApiKey: async (key) => {
-          if (credentials === undefined) throw new Error('the credential store is not composed')
+          if (credentials === undefined) throw new TuiError('TUI_COMPOSITION_MISSING', 'the credential store is not composed')
           await credentials.set(credentialRef('DEEPSEEK_API_KEY'), key)
           return await this.loadOnboardingModels('deepseek-official')
         },
@@ -951,7 +951,7 @@ export class TerminalApp {
     const rows = preferredRows(catalog.rows, provider)
     if (rows.length === 0) {
       const failure = catalog.failures.find(item => item.provider === provider)
-      throw new Error(failure?.message ?? copy.onboarding.apiKeyInvalid)
+      throw new TuiError('TUI_ONBOARDING_FAILED', failure?.message ?? copy.onboarding.apiKeyInvalid)
     }
     return rows
   }
@@ -1012,7 +1012,7 @@ export class TerminalApp {
     transcript.setAgent(agent)
     const selection = this.selection
     /* v8 ignore next -- run() installs the selection before this renderer is built */
-    if (selection === undefined) throw new Error('terminal-ui: model selection was not installed before the renderer started')
+    if (selection === undefined) throw /* plain-error: TerminalApp.run installs this.selection before startTerminal runs. */ new Error('terminal-ui: model selection was not installed before the renderer started')
     const status = new StatusModel({
       ctx: this.ctx,
       agent: () => this.agent,
@@ -1235,7 +1235,7 @@ export class TerminalApp {
     this.disposers.push(this.ctx.on('permission-presets/catalog-changed', () => { this.refreshAutocomplete() }))
     const markdown = this.markdownTheme
     /* v8 ignore next -- startTerminal() always records the markdown theme before subscribe() */
-    if (markdown === undefined) throw new Error('terminal-ui: interaction providers require the markdown theme')
+    if (markdown === undefined) throw /* plain-error: TerminalApp.startTerminal records this.markdownTheme before subscribe runs. */ new Error('terminal-ui: interaction providers require the markdown theme')
     this.disposers.push(registerQuestionAnswerer({
       ctx: this.ctx,
       dock: this.interactionDock(),
@@ -1282,7 +1282,7 @@ export class TerminalApp {
    */
   private async observeHistory(agent: Agent): Promise<void> {
     const query = this.ctx.get('sessionQuery')
-    if (query === undefined) throw new Error('terminal-ui requires the sessionQuery service to read Session history')
+    if (query === undefined) throw new TuiError('TUI_COMPOSITION_MISSING', 'terminal-ui requires the sessionQuery service to read Session history')
     const buffered: SessionEvent[] = []
     let live = false
     const stop = this.ctx.on('session/event', (session, event) => {
@@ -1296,7 +1296,7 @@ export class TerminalApp {
     this.disposers.push(stop)
     try {
       using observation = await query.observeSession(agent.session.id, { projectionMode: 'all' })
-      for (const event of observation.events) this.appendEvent(event)
+      for (const event of await observation.data.readEvents()) this.appendEvent(event)
       live = true
       for (const event of buffered) this.appendEvent(event)
     } finally {
@@ -1729,7 +1729,7 @@ export class TerminalApp {
         return
       }
       /* v8 ignore next -- a successful handoff replaces the process and never returns */
-      this.fail(new Error('terminal-ui: the launcher returned from Session handoff'))
+      this.fail(/* plain-error: SessionHandoff.resume replaces the process image and never resolves. */ new Error('terminal-ui: the launcher returned from Session handoff'))
     } catch (error: unknown) {
       this.transcript?.notice(copy.sessions.failed(errorMessage(error)))
     } finally {
@@ -1741,7 +1741,7 @@ export class TerminalApp {
   private async listSessions(): Promise<readonly SessionRecord[]> {
     const query = this.ctx.get('sessionQuery')
     /* v8 ignore next 2 -- the terminal plugin injects sessionQuery before it activates */
-    if (query === undefined) throw new Error('the sessionQuery service is not composed')
+    if (query === undefined) throw new TuiError('TUI_COMPOSITION_MISSING', 'the sessionQuery service is not composed')
     return await query.listSessions()
   }
 
@@ -1752,13 +1752,14 @@ export class TerminalApp {
    *   to the durable cache; undefined when neither holds one.
    */
   private sessionTitle(record: SessionRecord): string | undefined {
+    const projections = this.ctx.get('sessionProjections')
     const live = this.ctx.sessions.get(record.header.id)
     if (live !== undefined) {
-      const title = this.ctx.get('sessionProjections')?.snapshot(live).values.title
+      const title = projections?.getProjections(live).values.title
       if (typeof title === 'string' && title !== '') return title
     }
     try {
-      const title = this.ctx.get('sessionProjectionCache')?.cachedSnapshot(record.header, ['title'])?.values.title
+      const title = projections?.getProjectionsFromCache(record.header, ['title'], { acceptLowerFormatVersion: true })?.values.title
       return typeof title === 'string' && title !== '' ? title : undefined
     } catch (error: unknown) {
       // The cache is an advisory title source; a bad row must not hide the Session.
@@ -1822,14 +1823,25 @@ export class TerminalApp {
     const t = copy.terminal
     const fullscreen = this.tui !== undefined && isViewportTUI(this.tui)
     const emulator = [process.env.TERM_PROGRAM, process.env.TERM_PROGRAM_VERSION].filter(part => part !== undefined && part !== '').join(' ') || 'unknown'
-    const multiplexer = process.env.TMUX !== undefined
-      ? 'tmux'
-      : process.env.ZELLIJ !== undefined ? 'zellij' : process.env.STY !== undefined ? 'screen' : 'none'
+    let multiplexer = 'none'
+    if (process.env.TMUX !== undefined) multiplexer = 'tmux'
+    else if (process.env.ZELLIJ !== undefined) multiplexer = 'zellij'
+    else if (process.env.STY !== undefined) multiplexer = 'screen'
     const ssh = process.env.SSH_CONNECTION !== undefined || process.env.SSH_TTY !== undefined ? 'yes' : 'no'
-    const focus = this.terminalFocused === undefined ? t.focusUnknown : this.terminalFocused ? t.focused : t.unfocused
+    let focus = t.focusUnknown
+    if (this.terminalFocused !== undefined) focus = this.terminalFocused ? t.focused : t.unfocused
     const age = this.lastWheelAt === undefined ? '' : `${((Date.now() - this.lastWheelAt) / 1000).toFixed(1)}s`
     const wheel = this.wheelEvents === 0 ? t.wheelNone : t.wheelSeen(this.wheelEvents, age)
     const transcript = this.transcript?.stats()
+    let viewportLine = ''
+    if (fullscreen) {
+      let viewportValue = t.focusUnknown
+      if (this.terminal !== undefined) {
+        const follow = this.terminal.isFollowingEnd() ? 'following end' : 'scrolled'
+        viewportValue = `${String(this.terminal.scrollTop())} · ${follow}`
+      }
+      viewportLine = `  ${t.viewport}: ${viewportValue}`
+    }
     const lines = [
       t.environment,
       `  ${t.emulator}: ${emulator}`,
@@ -1840,7 +1852,7 @@ export class TerminalApp {
       `  ${t.screen}: ${fullscreen ? t.screenFullscreen : t.screenInline}`,
       `  ${t.keyboard}: ${this.terminal?.terminal.kittyProtocolActive === true ? t.keyboardKitty : t.keyboardLegacy}`,
       `  ${t.focus}: ${focus}`,
-      fullscreen ? `  ${t.viewport}: ${this.terminal === undefined ? t.focusUnknown : `${String(this.terminal.scrollTop())} · ${this.terminal.isFollowingEnd() ? 'following end' : 'scrolled'}`}` : '',
+      viewportLine,
       t.transcript,
       `  ${t.transcriptValue(transcript?.blocks ?? 0, transcript?.archived ?? 0)}`,
       `  ${t.wheel}: ${wheel}`,
@@ -2059,7 +2071,7 @@ export class TerminalApp {
     const teams = this.ctx.get('agentTeams') as TeamModeService | undefined
     if (agent === undefined || teams === undefined) return undefined
     if (agent.session.header.origin === 'subagent') return undefined
-    const values = this.ctx.get('sessionProjections')?.snapshot(agent.session).values
+    const values = this.ctx.get('sessionProjections')?.getProjections(agent.session).values
     const projection = values === undefined
       ? undefined
       : (values as { agentTeam?: TeamModeProjection }).agentTeam
@@ -2074,7 +2086,7 @@ export class TerminalApp {
   private teamModeUsed(): boolean {
     const agent = this.agent
     if (agent === undefined) return false
-    const selection = this.ctx.get('sessionProjections')?.snapshot(agent.session).values.modelSelection
+    const selection = this.ctx.get('sessionProjections')?.getProjections(agent.session).values.modelSelection
     return selection !== undefined && selection.lastUsed !== null
   }
 
@@ -2192,12 +2204,13 @@ export class TerminalApp {
     if (terminal === undefined) return
     const running = this.agent?.status === 'running'
     terminal.setProgress(running)
-    const status = this.modal.hasActive()
-      ? { state: 'blocked' as const, app: 'dsh', kind: 'question' as const, message: copy.activity.blocked }
-      : running
-        ? { state: 'working' as const, app: 'dsh', message: copy.activity.working }
-        : { state: 'idle' as const, app: 'dsh' }
-    terminal.setProgramStatus(status)
+    if (this.modal.hasActive()) {
+      terminal.setProgramStatus({ state: 'blocked', app: 'dsh', kind: 'question', message: copy.activity.blocked })
+    } else if (running) {
+      terminal.setProgramStatus({ state: 'working', app: 'dsh', message: copy.activity.working })
+    } else {
+      terminal.setProgramStatus({ state: 'idle', app: 'dsh' })
+    }
   }
 
   /** Handle Ctrl+C: close a modal, cancel a turn, or exit. */
@@ -2405,13 +2418,14 @@ export class TerminalApp {
     this.completion?.close()
     this.bottomList?.open(
       copy.prompt.permissionTitle,
-      choices.map(item => ({
-        value: item.value,
-        label: item.label,
-        ...(item.value === current
-          ? { description: copy.prompt.permissionCurrent }
-          : item.description === undefined ? {} : { description: item.description }),
-      })),
+      choices.map((item) => {
+        const description = item.value === current ? copy.prompt.permissionCurrent : item.description
+        return {
+          value: item.value,
+          label: item.label,
+          ...(description === undefined ? {} : { description }),
+        }
+      }),
       (item) => { this.dispatchCommand(`/permission ${item.value}`) },
       () => {},
     )
@@ -2629,15 +2643,16 @@ export class TerminalApp {
     this.closeConfigPanel()
     this.bottomList?.open(
       copy.prompt.presetTitle,
-      rows.map(row => ({
-        value: row.id,
-        label: row.name ?? this.presetLabel(row.id),
-        ...(row.id === current
-          ? { description: copy.prompt.presetCurrent }
-          : copy.preset.descriptions[row.id] === undefined
-            ? row.description === undefined ? {} : { description: row.description }
-            : { description: copy.preset.descriptions[row.id] }),
-      })),
+      rows.map((row) => {
+        const description = row.id === current
+          ? copy.prompt.presetCurrent
+          : (copy.preset.descriptions[row.id] ?? row.description)
+        return {
+          value: row.id,
+          label: row.name ?? this.presetLabel(row.id),
+          ...(description === undefined ? {} : { description }),
+        }
+      }),
       (item) => { void this.selectPreset(item.value, item.label) },
       () => {},
     )
@@ -2653,9 +2668,9 @@ export class TerminalApp {
       return
     }
     const labels = copy.statusPanel
-    const effort = state.effort === undefined
-      ? labels.effortDefault
-      : state.effortImplicit ? labels.effortImplicit(state.effort) : state.effort
+    let effort: string
+    if (state.effort === undefined) effort = labels.effortDefault
+    else effort = state.effortImplicit ? labels.effortImplicit(state.effort) : state.effort
     const preset = this.presetId()
     const lines = [
       `${labels.session.padEnd(12, ' ')} ${agent.session.id}`,
@@ -2740,7 +2755,11 @@ function errorMessage(error: unknown): string {
 }
 
 /** One account query exceeded the terminal's wait budget. */
-class AccountQueryTimeoutError extends Error {}
+class AccountQueryTimeoutError extends TuiError {
+  constructor(message: string) {
+    super('TUI_ACCOUNT_QUERY_TIMEOUT', message)
+  }
+}
 
 /**
  * Bound one account request without leaving its rejection unhandled.
@@ -2819,7 +2838,7 @@ function initialSelection(agent: Agent): ModelSelection {
   }
   const { provider, model } = agent.options
   if (provider === undefined || model === undefined) {
-    throw new Error('terminal-ui: the presented Agent carries no provider/model route')
+    throw new TuiError('TUI_MISSING_ROUTE', 'terminal-ui: the presented Agent carries no provider/model route')
   }
   return {
     provider,

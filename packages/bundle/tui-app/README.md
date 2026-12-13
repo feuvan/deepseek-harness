@@ -33,13 +33,13 @@ dsh tui --preset ptc
 dsh tui --resume session-<id>
 ```
 
-The first launch initializes the `tui` profile under `$DSH_HOME/profiles/tui` from the shipped template, exactly like the other named profiles. A fresh Session runs under an agent preset: the shipped four are `standard` (the default), `ptc`, `minimal`, and `cordis`, matching Desktop and Web, and `--preset <id>` picks another before the first turn. `/preset` lists them and switches the current Session until its first turn starts. `--resume` takes an exact Session identity; the run refuses an unknown identity, a subagent or forked Session, a Session recorded without an agent preset (an earlier preset-less terminal launch), a `--preset` that conflicts with the recorded one, and a Session recorded in another working directory.
+The first launch initializes the `tui` profile under `$DSH_HOME/profiles/tui` from the shipped template, exactly like the other named profiles. A fresh Session runs under an agent preset: the shipped five are `standard` (the default), `chat`, `ptc`, `minimal`, and `cordis`, matching Desktop and Web, and `--preset <id>` picks another before the first turn. `/preset` lists them and switches the current Session until its first turn starts. `--resume` takes an exact Session identity; the run refuses an unknown identity, a subagent or forked Session, a Session recorded without an agent preset (an earlier preset-less terminal launch), a `--preset` that conflicts with the recorded one, and a Session recorded in another working directory.
 
 `dsh tui --help` prints the app's own help and exits without claiming the terminal. Non-interactive launches fail before the screen is entered and name `dsh --profile headless "<task>"`.
 
 Inside the terminal, `/sessions` lists stored top-level Sessions and `/resume <id>` re-opens one exact identity; both use the same startup path as `--resume`. `tui-startup` publishes `terminalSessionHandoff` when the launcher supplies `ctx.appRelaunch`; the handoff keeps the launcher's profile, patch overlays, and environment, drops the previous `--resume`/`--preset` arguments, and re-executes the same invocation in the target Session's recorded workspace. A launcher without in-place relaunch provides no handoff, and the terminal reports that the Session remains resumable from the command line.
 
-The profile inherits `dsh-base`'s host plane and replaces its agent plane with the same four preset declarations the Web profile ships, so a preset Session created in either surface can be resumed in the other. Only the deployment persona and the terminal rows differ from base.
+The profile inherits `dsh-base`'s host plane and replaces its agent plane with the same five preset declarations the Web profile ships, so a preset Session created in either surface can be resumed in the other. Only the deployment persona and the terminal rows differ from base.
 
 The [Agent Teams UI](../../tui/agent-team/README.md) loads with this bundle. Team mode is a saved per-root-Session switch and defaults to off; the root Session's **Use Agent Teams** switch in the `/config` Model & effort section turns collaboration on without changing the profile. With Team mode on, `/team` opens the read-only Members and Shared tasks dock, and the strip above the composer appears once the Session has teammates or tasks.
 
@@ -94,7 +94,7 @@ The section is stable across requests in one composition, so it does not invalid
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Schedule tools need the Web host.** The preset declarations are copied verbatim from Web, whose `schedule` host row depends on the API session controller; the terminal does not compose that controller, so the preset's `tool-schedule` row registers no tools here.
-- **Preset composition is a copy.** The four declarations under `presets/` are byte-identical copies of the Web bundle's files; a parity test fails when they drift.
+- **Preset composition is a copy.** The five declarations under `presets/` are byte-identical copies of the Web bundle's files; a parity test fails when they drift.
 - **Live terminal configuration.** Profile patches and plugin toggles apply through HMR; volatile terminal settings (`color`, `animation`, `previewLines`, `windowBlocks`, `title`, `locale`, `busyEnter`) edit from `/config` and update the running terminal, while `screen` remains read-only and remounts the surface when changed in the profile.
 - **Resume replaces the process.** `/sessions` and `/resume` rely on the launcher's `ctx.appRelaunch`; without it the terminal lists Sessions but directs the user to the command line. Each switch re-runs the same profile invocation, so runtime-only state (open panels, in-flight diagnostics) restarts while logged Session state replays.
 - **Windows is unverified by the shipped acceptance lane.** The PTY profile acceptance runs on POSIX hosts.

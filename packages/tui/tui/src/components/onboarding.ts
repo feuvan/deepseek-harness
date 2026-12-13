@@ -14,6 +14,7 @@ import {
 import type { AccountLoginUpdate } from '../account-login.ts'
 import { AccountLoginError } from '../account-login.ts'
 import { copy } from '../copy.ts'
+import { TuiError } from '../error.ts'
 import { displayText } from '../display-text.ts'
 import type { Palette } from '../palette.ts'
 import type { TuiModelRow } from '../model-selector.ts'
@@ -147,7 +148,7 @@ export class OnboardingPanel implements Component {
         if (update.url !== undefined) this.accountUrl = update.url
         this.actions.requestRender()
       }, this.controller.signal)
-      if (models.length === 0) throw new Error(copy.onboarding.failed('no model route is available'))
+      if (models.length === 0) throw new TuiError('TUI_ONBOARDING_FAILED', copy.onboarding.failed('no model route is available'))
       this.models = models
       this.index = 0
       this.mode = 'model'
@@ -176,7 +177,7 @@ export class OnboardingPanel implements Component {
     this.actions.requestRender()
     try {
       const models = await this.actions.saveApiKey(key)
-      if (models.length === 0) throw new Error(copy.onboarding.apiKeyInvalid)
+      if (models.length === 0) throw new TuiError('TUI_ONBOARDING_FAILED', copy.onboarding.apiKeyInvalid)
       this.models = models
       this.index = 0
       this.mode = 'model'
