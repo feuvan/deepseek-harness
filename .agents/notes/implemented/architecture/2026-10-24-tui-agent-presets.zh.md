@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-`@deepseek-ai/dsh-tui-app` 现在组装与 `@deepseek-ai/dsh-web-app` 相同的 realm：禁用 base 的 agent 平面条目，插入 preset 需要的进程级 host 条目（`subagent-model-selection-settings`、`cordis-host-runner`、`cordis-inspect-providers`），插入默认 `standard` 的 `agent-preset-registry`，并在自身 patch 之后列出四个 `@deepseek-ai/dsh-agent-preset` 声明。`presets/` 下的声明是 Web bundle 文件的逐字节副本；包测试在漂移时失败，因为 bundle patch 路径是包相对的，抽成共享 bundle 会改变既有 Web profile 解析 preset 条目的方式。
+`@deepseek-ai/dsh-tui-app` 组装与 `@deepseek-ai/dsh-web-app` 相同的 realm：禁用 base 的 agent 平面条目，插入 preset 需要的进程级 host 条目（`subagent-model-selection-settings`、`cordis-host-runner`），启用默认 `standard` 的 `agent-preset-registry`，并在自身 patch 之后列出四个 `@deepseek-ai/dsh-agent-preset` 声明。`presets/` 下的声明是 Web bundle 文件的逐字节副本；包测试在漂移时失败，因为 bundle patch 路径是包相对的，抽成共享 bundle 会改变既有 Web profile 解析 preset 条目的方式。
 
 Agent 所有者为新会话解析 `--preset` 或注册表默认值，在 Agent setup 中挂载 preset 并记录到创建调用。恢复会话时从会话 header 与 `agent-preset/selected` 解析 preset，拒绝缺少记录（更早的无 preset 终端会话）或与 `--preset` 冲突的会话，挂载已记录的 preset，并在取得写租约后再次校验 preset。
 

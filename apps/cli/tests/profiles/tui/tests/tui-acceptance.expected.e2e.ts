@@ -153,6 +153,7 @@ describe('dsh --profile tui under a PTY', () => {
     // The banner proves the renderer started, which is also when the terminal
     // registered the question and approval answerers the driver asks.
     await waitForText(child, 'DEEPSEEK HARNESS', PROCESS_TIMEOUT_MS)
+    expect(child.screen().lines.join('\n')).not.toContain('did not activate')
     await writeFile(readyPath, 'interactive\n')
     await waitForText(child, 'Synthetic acceptance prompt')
     await waitForText(child, 'Synthetic assistant reply.')

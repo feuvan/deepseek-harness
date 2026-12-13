@@ -96,6 +96,7 @@ describe('dsh --profile tui', () => {
       'terminal-ui requires an interactive terminal: stdin and stdout must both be TTYs.',
     )
     expect(stderr).toContain('For non-interactive runs use `dsh --profile headless "<task>"`.')
+    expect(stderr).not.toContain('failed to import')
     expect(stdout).not.toContain('\u001b[?1049h')
   }, processTimeoutMs + 15_000)
 })

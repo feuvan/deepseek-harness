@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { inject as sessionInject, name as sessionName } from '../src/index.ts'
 import { inject as startupInject, name as startupName, TUI_STARTUP_SERVICE } from '../src/startup.ts'
 
@@ -30,6 +30,7 @@ interface PatchRow {
 }
 
 const root = fileURLToPath(new URL('..', import.meta.url))
+const baseRoot = fileURLToPath(new URL('../../base/', import.meta.url))
 const webRoot = fileURLToPath(new URL('../../web-app/', import.meta.url))
 const PRESET_IDS = ['standard', 'ptc', 'minimal', 'cordis'] as const
 
@@ -113,10 +114,12 @@ describe('dsh-tui-app bundle', () => {
     ]) expect(patches.find(patch => patch.id === id), id).toMatchObject({ disabled: true })
 
     expect(row('subagent-model-selection-settings').name).toBe('@deepseek-ai/dsh-tool-subagent/model-selection-settings')
-    expect(row('cordis-inspect-providers').name).toBe('@deepseek-ai/dsh-tool-cordis/host')
     expect(row('cordis-host-runner').name).toBe('@deepseek-ai/dsh-cordis-host-runner')
-    expect(row('agent-preset-registry')).toMatchObject({
-      name: '@deepseek-ai/dsh-agent-preset-registry',
+    expect(rows.some(candidate => candidate.id === 'cordis-inspect-providers' || candidate.name === '@deepseek-ai/dsh-tool-cordis/host')).toBe(false)
+    expect(rows.some(candidate => candidate.id === 'agent-preset-registry')).toBe(false)
+    expect(patches.find(patch => patch.id === 'agent-preset-registry')).toEqual({
+      id: 'agent-preset-registry',
+      disabled: false,
       config: { default: 'standard' },
     })
     expect(rows.some(candidate => candidate.name === '@deepseek-ai/dsh-tool-ask-user')).toBe(false)
@@ -183,5 +186,43 @@ describe('dsh-tui-app bundle', () => {
     const tui = readFileSync(resolve(root, `presets/${id}.patch.yml`), 'utf8')
     const web = readFileSync(resolve(webRoot, `presets/${id}.patch.yml`), 'utf8')
     expect(tui).toBe(web)
+  })
+
+  it('declares every plugin package mounted by its patch and preset declarations', () => {
+    const packages = new Set<string>()
+    const collect = (value: unknown): void => {
+      if (Array.isArray(value)) {
+        for (const item of value) collect(item)
+        return
+      }
+      if (value === null || typeof value !== 'object') return
+      const entry = value as { name?: unknown; insert?: unknown; config?: unknown }
+      if (typeof entry.name === 'string' && entry.name.startsWith('@')) {
+        const parts = entry.name.split('/')
+        if (parts.length >= 2) packages.add(`${parts[0]}/${parts[1]}`)
+      }
+      collect(entry.insert)
+      if (Array.isArray(entry.config)) collect(entry.config)
+      else if (entry.config !== null && typeof entry.config === 'object') {
+        collect((entry.config as { plugins?: unknown }).plugins)
+      }
+    }
+    collect(patches)
+    packages.delete('@deepseek-ai/dsh-tui-app')
+    for (const packageName of packages) {
+      expect(manifest.dependencies, packageName).toHaveProperty(packageName)
+    }
+  })
+
+  it('composes over dsh-base without patch warnings or duplicate top-level row ids', () => {
+    const warnings: string[] = []
+    const basePatches = parseEntryYaml(readFileSync(resolve(baseRoot, 'cordis.patch.yml'), 'utf8')) as PatchOptions[]
+    const tuiPatches = patchFiles.flatMap(file => parseEntryYaml(readFileSync(file, 'utf8')) as PatchOptions[])
+    const composed = applyEntryPatches([], [...basePatches, ...tuiPatches], (format, ...args) => {
+      warnings.push(`${format} ${args.map(String).join(' ')}`)
+    })
+    expect(warnings).toEqual([])
+    const ids = composed.data.flatMap(entry => typeof entry.id === 'string' ? [entry.id] : [])
+    expect(new Set(ids).size).toBe(ids.length)
   })
 })
