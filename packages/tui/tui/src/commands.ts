@@ -58,6 +58,8 @@ export interface LocalCommands {
   sessions(): void | Promise<void>
   /** Resume a stored Session by id, or browse when no id is given. */
   resume(argument: string | undefined): void | Promise<void>
+  /** Rewind conversation history to before a chosen user turn and restore that prompt to the composer. */
+  rewind(argument: string | undefined): void | Promise<void>
   /** Show terminal, input, and rendering diagnostics. */
   terminal(): void
   /** Close the terminal. */
@@ -138,6 +140,7 @@ export class Composer {
       preset: { description: copy.commands.preset, run: (argument) => { void deps.local.preset(argument) } },
       sessions: { description: copy.commands.sessions, run: () => { void deps.local.sessions() } },
       resume: { description: copy.commands.resume, run: (argument) => { void deps.local.resume(argument) } },
+      rewind: { description: copy.commands.rewind, run: (argument) => { void deps.local.rewind(argument) } },
       terminal: { description: copy.commands.terminal, run: () => { deps.local.terminal() } },
       exit: { description: copy.commands.exit, run: () => { deps.local.exit() } },
       quit: { description: copy.commands.quit, run: () => { deps.local.exit() } },
@@ -264,6 +267,8 @@ export class Composer {
         argument = { argumentHint: '<preset>', getArgumentCompletions: (prefix: string) => this.argumentChoices(() => Promise.resolve(permissions()), prefix) }
       } else if (name === 'resume') {
         argument = { argumentHint: '<id>' }
+      } else if (name === 'rewind') {
+        argument = { argumentHint: '[last|#<turn>]' }
       } else if (name === 'btw') {
         argument = { argumentHint: '<question>' }
       }

@@ -6,6 +6,7 @@
  * @module @deepseek-ai/dsh-tui-app
  */
 
+import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-cmdline'
@@ -14,12 +15,16 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
-import type { AgentOptions } from '@deepseek-ai/dsh-agent'
-import type { SessionEvent, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
+import type { AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Session, SessionEvent, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
 import type { AppExit } from '@deepseek-ai/dsh-cmdline'
+import type { SessionRewind, SessionRewindRequest } from '@deepseek-ai/dsh-tui'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
+
+/** Stable service key provided by this owner and consumed by the terminal's `/rewind`. */
+const SESSION_REWIND_SERVICE = 'terminalSessionRewind'
 
 /** Stable Cordis plugin name. */
 export const name = 'tui-session'
@@ -52,6 +57,18 @@ interface AdoptableHeader {
   agentPreset?: string | undefined
 }
 
+/** Structural view of `ctx.sessions` when a Session store is composed. */
+interface SessionStoreLike {
+  get(id: SessionId): Session | undefined
+  flush(session: Session): Promise<void>
+}
+
+/** Mutable holder tracking the single live root Agent handle owned by `tui-session`. */
+interface OwnedAgentSlot {
+  current: AgentHandle | undefined
+  rewinding: boolean
+}
+
 type TuiSessionErrorCode =
   | 'TUI_MALFORMED_PRESET_EVENT'
   | 'TUI_UNADOPTABLE_SESSION'
@@ -61,6 +78,7 @@ type TuiSessionErrorCode =
   | 'TUI_MISSING_PRESET'
   | 'TUI_PRESET_MISMATCH'
   | 'TUI_PRESET_CHANGED'
+  | 'TUI_REWIND_IN_FLIGHT'
 
 class TuiSessionError extends HarnessError {
   declare readonly code: TuiSessionErrorCode
@@ -100,10 +118,12 @@ function currentPreset(header: AdoptableHeader, events: Iterable<SessionEvent>, 
  * @param header - the Session header.
  * @param sessionId - the presented identity.
  * @param cwd - the current process working directory.
- * @throws when the Session is a child, forked, or recorded elsewhere.
+ * @throws when the Session is a subagent, side conversation, legacy fork, or recorded elsewhere.
  */
 function assertAdoptable(header: AdoptableHeader, sessionId: SessionId, cwd: string): void {
-  if (header.origin === 'subagent' || header.parentSession !== undefined) {
+  const unadoptable = header.origin !== 'rewind'
+    && (header.origin === 'subagent' || header.origin === 'side' || header.parentSession !== undefined)
+  if (unadoptable) {
     throw new TuiSessionError(
       'TUI_UNADOPTABLE_SESSION',
       `session "${sessionId}" is a subagent or forked session and cannot be driven directly`,
@@ -123,6 +143,102 @@ function assertAdoptable(header: AdoptableHeader, sessionId: SessionId, cwd: str
   }
 }
 
+/** Resolve the canonical process working directory through `ctx.fs` when mounted. */
+async function resolveCwd(ctx: Context): Promise<string> {
+  const fs = ctx.get('fs')
+  return fs === undefined ? process.cwd() : fs.processPath(await fs.resolve('.'))
+}
+
+/**
+ * Fork or recreate a `rewind` child Session in place, swap the owned root
+ * Agent handle after the new Agent mounts, and dispose the previous handle.
+ */
+async function rewindOwnedAgent(
+  ctx: Context,
+  slot: OwnedAgentSlot,
+  request: SessionRewindRequest,
+): Promise<AgentHandle['agent']> {
+  if (slot.rewinding) {
+    throw new TuiSessionError('TUI_REWIND_IN_FLIGHT', `session "${request.sourceSessionId}" is already being rewound`)
+  }
+  if (ctx.get('sessionPersistence') === undefined) {
+    throw new TuiSessionError('TUI_COMPOSITION_MISSING', 'tui /rewind requires the sessionPersistence service; dsh-base provides it')
+  }
+  const query = ctx.get('sessionQuery')
+  if (query === undefined) {
+    throw new TuiSessionError('TUI_COMPOSITION_MISSING', 'tui /rewind requires the sessionQuery service; dsh-base provides it')
+  }
+  slot.rewinding = true
+  try {
+    const cwd = await resolveCwd(ctx)
+    const sessions = ctx.get('sessions') as SessionStoreLike | undefined
+    const liveSource = sessions?.get(request.sourceSessionId)
+    if (sessions !== undefined && liveSource !== undefined) {
+      await sessions.flush(liveSource)
+    }
+    const presets = ctx.agentPresets
+    const route = request.selection ?? ctx.agentDefaultModel.currentSelection()
+    const agentOptions: AgentOptions = {
+      provider: route.provider,
+      model: route.model,
+      ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
+    }
+    let nextHandle: AgentHandle
+    {
+      using observation = await query.observeSession(request.sourceSessionId)
+      assertAdoptable(observation.header, request.sourceSessionId, cwd)
+      const presetId = currentPreset(observation.header, await observation.data.readEvents(), request.sourceSessionId)
+      if (presetId === undefined) {
+        throw new TuiSessionError(
+          'TUI_MISSING_PRESET',
+          `session "${request.sourceSessionId}" recorded no agent preset; the terminal runs agent presets, so start a new Session`,
+        )
+      }
+      const preset = await presets.resolve(presetId)
+      const childId = brandString<SessionId>(`session-${randomUUID()}`)
+      await using scope = await presets.acquireScope(preset.id)
+      void scope
+      if (request.boundarySeq !== null) {
+        const childData = await observation.data.fork(childId, {
+          at: request.boundarySeq,
+          meta: {
+            cwd,
+            origin: 'rewind',
+            parentSession: request.sourceSessionId,
+            agentPreset: preset.id,
+          },
+        })
+        nextHandle = await ctx.agents.createFromData(childData, {
+          mode: 'create',
+          agentOptions,
+          setup: async (agentCtx, agent) => {
+            agent.inbox.clear()
+            await presets.mount(agentCtx, preset.id)
+          },
+        })
+      } else {
+        nextHandle = await ctx.agents.create({
+          sessionId: childId,
+          meta: {
+            cwd,
+            origin: 'rewind',
+            parentSession: request.sourceSessionId,
+            agentPreset: preset.id,
+          },
+          agentOptions,
+          setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
+        })
+      }
+    }
+    const previous = slot.current
+    slot.current = nextHandle
+    if (previous !== undefined) await previous.dispose()
+    return nextHandle.agent
+  } finally {
+    slot.rewinding = false
+  }
+}
+
 /** Report a contained startup failure and request a failing exit. */
 function fail(exit: AppExit, error: unknown): void {
   process.stderr.write(`dsh: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -133,8 +249,9 @@ function fail(exit: AppExit, error: unknown): void {
  * Create or resume the presented Agent after the complete application mounts.
  * @param ctx - plugin context carrying the core Agent services.
  * @param config - validated row configuration.
+ * @param slot - mutable owner slot tracking the active root Agent handle.
  */
-async function start(ctx: Context, config: Config): Promise<void> {
+async function start(ctx: Context, config: Config, slot: OwnedAgentSlot): Promise<void> {
   // Loader siblings mount concurrently; wait for the composed tools, adapters,
   // and policies before the first Agent is published.
   await ctx.get('loader')?.await()
@@ -145,20 +262,18 @@ async function start(ctx: Context, config: Config): Promise<void> {
     model: selection.model,
     ...(selection.reasoningEffort === undefined ? {} : { reasoningEffort: selection.reasoningEffort }),
   }
-  const fs = ctx.get('fs')
-  const cwd = fs === undefined ? process.cwd() : fs.processPath(await fs.resolve('.'))
+  const cwd = await resolveCwd(ctx)
   const sessionId = brandString<SessionId>(config.sessionId)
   if (config.resumeSessionId === undefined) {
     const preset = await presets.resolve(config.preset)
     await using scope = await presets.acquireScope(preset.id)
     void scope
-    const handle = await ctx.agents.create({
+    slot.current = await ctx.agents.create({
       sessionId,
       meta: { cwd, agentPreset: preset.id },
       agentOptions,
       setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
     })
-    ctx.effect(() => () => handle.dispose(), 'tui-session: presented Agent')
     return
   }
   const resumeSessionId = brandString<SessionId>(config.resumeSessionId)
@@ -187,12 +302,11 @@ async function start(ctx: Context, config: Config): Promise<void> {
   const preset = await presets.resolve(presetId)
   await using scope = await presets.acquireScope(preset.id)
   void scope
-  const handle = await ctx.agents.resume({
+  slot.current = await ctx.agents.resume({
     resumeSessionId,
     agentOptions,
     setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
   })
-  ctx.effect(() => () => handle.dispose(), 'tui-session: resumed Agent')
   // The observation was a snapshot: another writer may have moved the Session
   // before this process took the write lease.
   using resumed = await query.observeSession(resumeSessionId)
@@ -218,5 +332,11 @@ export function apply(ctx: Context, config: Config): void {
   if (exit === undefined) {
     throw new TuiSessionError('TUI_COMPOSITION_MISSING', 'tui-session: the launcher must provide ctx.appExit before the tree mounts')
   }
-  void start(ctx, config).catch((error: unknown) => { fail(exit, error) })
+  const slot: OwnedAgentSlot = { current: undefined, rewinding: false }
+  ctx.effect(() => () => slot.current?.dispose(), 'tui-session: presented Agent')
+  const rewindService: SessionRewind = {
+    rewind: request => rewindOwnedAgent(ctx, slot, request),
+  }
+  ctx.provide(SESSION_REWIND_SERVICE, rewindService)
+  void start(ctx, config, slot).catch((error: unknown) => { fail(exit, error) })
 }

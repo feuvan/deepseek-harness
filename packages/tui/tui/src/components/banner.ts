@@ -14,8 +14,8 @@ import type { Palette } from '../palette.ts'
 export interface BannerValues {
   /** Registered provider route and model of the presented Agent. */
   readonly model: () => string
-  /** Exact presented Session identity. */
-  readonly sessionId: string
+  /** Exact presented Session identity, or a getter when the Session can be replaced in place. */
+  readonly sessionId: string | (() => string)
   /** Effective working directory. */
   readonly cwd: () => string
 }
@@ -40,8 +40,9 @@ export class Banner implements Component {
    * @returns the styled banner lines.
    */
   render(width: number): string[] {
+    const sessionId = typeof this.values.sessionId === 'function' ? this.values.sessionId() : this.values.sessionId
     const title = ` ${this.palette.heading(copy.banner.title)}`
-    const detail = ` ${this.palette.dim(`${displayText(this.values.model())} • ${displayText(this.values.sessionId)}`)}`
+    const detail = ` ${this.palette.dim(`${displayText(this.values.model())} • ${displayText(sessionId)}`)}`
     const location = ` ${this.palette.dim(displayText(this.values.cwd()))}`
     return [truncateToWidth(title, width), truncateToWidth(detail, width), truncateToWidth(location, width), '']
   }

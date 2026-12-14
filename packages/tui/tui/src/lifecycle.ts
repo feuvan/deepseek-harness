@@ -83,6 +83,16 @@ import {
 } from './bash-mode.ts'
 import { BtwController } from './btw.ts'
 import { BtwCard } from './components/btw-card.ts'
+import {
+  SESSION_REWIND_SERVICE,
+  collectRewindCheckpoints,
+  isUnadoptableSessionHeader,
+  resolveRewindArgument,
+  type RewindCheckpoint,
+} from './rewind.ts'
+
+/** Maximum gap in milliseconds between two idle empty-composer `Esc` presses to open `/rewind`. */
+export const DOUBLE_ESCAPE_WINDOW_MS = 500
 
 /** The subset of SettingsForms the terminal display rows use. */
 interface SettingsService {
@@ -152,10 +162,12 @@ export class TerminalApp {
   private pendingImages: import('@deepseek-ai/dsh-llm').ContentBlock[] = []
   private markdownTheme: MarkdownTheme | undefined
   private started = false
+  private activeSessionId: SessionId
   private agent: Agent | undefined
   private selection: ModelSelectionRef | undefined
   private animation: ReturnType<typeof setInterval> | undefined
   private lastSeq = -1
+  private lastIdleEscAt = 0
   private wheelEvents = 0
   private lastWheelAt: number | undefined
   private terminalFocused: boolean | undefined
@@ -188,6 +200,7 @@ export class TerminalApp {
   ) {
     this.ctx = ctx
     this.config = config
+    this.activeSessionId = config.sessionId
     this.appExit = appExit
     this.createTerminal = createTerminal ?? (() => createTerminalSession(undefined, { screen: config.screen }))
     this.palette = createPalette(config.color)
@@ -1035,7 +1048,7 @@ export class TerminalApp {
       previewLines: this.config.previewLines,
       windowBlocks: this.config.screen === 'inline' ? Number.MAX_SAFE_INTEGER : this.config.windowBlocks,
       requestRender: () => { tui.requestRender() },
-      findTool: name => this.ctx.tools.get(name, agent),
+      findTool: name => this.ctx.tools.get(name, this.agent),
     })
     this.transcript = transcript
     transcript.setRenderWidth(tui.terminal.columns)
@@ -1062,7 +1075,7 @@ export class TerminalApp {
     const banner = new Banner(this.palette, {
       /* v8 ignore next -- run() installs a current selection before the banner can render */
       model: () => this.selection?.current?.model ?? '',
-      sessionId: this.config.sessionId,
+      sessionId: () => this.activeSessionId,
       cwd: () => status.snapshot().cwd,
     })
     const editor = new PromptEditor(
@@ -1101,6 +1114,7 @@ export class TerminalApp {
         preset: (argument) => { void this.pickPreset(argument) },
         sessions: () => { void this.openSessionsPanel() },
         resume: (argument) => { void this.resumeCommand(argument) },
+        rewind: (argument) => { void this.rewindCommand(argument) },
         terminal: () => { this.showTerminalDiagnostics() },
         redraw: () => { tui.renderNow(true) },
         exit: () => { this.requestExit(0) },
@@ -1183,7 +1197,11 @@ export class TerminalApp {
       tui.addChild(anchor)
     }
     this.disposers.push(tui.addInputListener((data: string) => {
+      if (data !== '\x1b[I' && data !== '\x1b[O' && !matchesKey(data, 'escape')) {
+        this.lastIdleEscAt = 0
+      }
       if (this.onboarding !== undefined) {
+        this.lastIdleEscAt = 0
         this.onboarding.handleInput(data)
         this.tui?.requestRender()
         return { consume: true }
@@ -1193,17 +1211,25 @@ export class TerminalApp {
         return { consume: true }
       }
       if (this.dockOverlay !== undefined) {
+        this.lastIdleEscAt = 0
         this.dockOverlay.handleInput(data)
         this.tui?.requestRender()
         return { consume: true }
       }
       if (this.configPanel !== undefined) {
+        this.lastIdleEscAt = 0
         this.configPanel.handleInput(data)
         this.tui?.requestRender()
         return { consume: true }
       }
-      if (this.bottomList?.handleInput(data) === true) return { consume: true }
-      if (this.completion?.handleInput(data) === true) return { consume: true }
+      if (this.bottomList?.handleInput(data) === true) {
+        this.lastIdleEscAt = 0
+        return { consume: true }
+      }
+      if (this.completion?.handleInput(data) === true) {
+        this.lastIdleEscAt = 0
+        return { consume: true }
+      }
       if ((this.editor?.getText() ?? '') === '') {
         if (data === '!' && this.bashMode === null) {
           this.setBashMode('context')
@@ -1223,16 +1249,19 @@ export class TerminalApp {
         }
       }
       if (matchesKey(data, 'escape') && this.activeBash !== undefined) {
+        this.lastIdleEscAt = 0
         this.activeBash.cancel()
         return { consume: true }
       }
       if (matchesKey(data, 'escape') && this.bashMode !== null) {
+        this.lastIdleEscAt = 0
         this.cancelBashMode()
         return { consume: true }
       }
       if (!this.modal.hasActive()) {
         const composerEmpty = (this.editor?.getText() ?? '') === '' && this.bashMode === null
         if (this.btwCard?.handleKey(data, composerEmpty) === true) {
+          this.lastIdleEscAt = 0
           return { consume: true }
         }
       }
@@ -1251,12 +1280,30 @@ export class TerminalApp {
         return { consume: true }
       }
       if (matchesKey(data, 'escape') && this.terminal?.isFollowingEnd() === false) {
+        this.lastIdleEscAt = 0
         this.terminal.scrollToBottom()
         this.tui?.requestRender()
         return { consume: true }
       }
       if (matchesKey(data, 'escape') && this.editor?.getText() === '' && this.agent?.status === 'running' && !this.modal.hasActive()) {
+        this.lastIdleEscAt = 0
         this.interruptTurn()
+        return { consume: true }
+      }
+      if (
+        matchesKey(data, 'escape')
+        && (this.editor?.getText() ?? '') === ''
+        && this.bashMode === null
+        && this.agent?.status !== 'running'
+        && !this.modal.hasActive()
+      ) {
+        const now = Date.now()
+        if (this.lastIdleEscAt > 0 && now - this.lastIdleEscAt <= DOUBLE_ESCAPE_WINDOW_MS) {
+          this.lastIdleEscAt = 0
+          void this.rewindCommand(undefined)
+        } else {
+          this.lastIdleEscAt = now
+        }
         return { consume: true }
       }
       if (matchesKey(data, 'ctrl+o')) {
@@ -1311,7 +1358,7 @@ export class TerminalApp {
       this.tui?.requestRender()
     }))
     this.disposers.push(this.ctx.on('agent/created', ({ agent: subject }) => {
-      if (subject.session.id !== this.config.sessionId || subject === this.agent) return
+      if (subject.session.id !== this.activeSessionId || subject === this.agent) return
       this.btw.reset()
       this.bindAgent(subject)
       this.transcript?.clear()
@@ -1319,7 +1366,7 @@ export class TerminalApp {
       void this.observeHistory(subject).catch((error: unknown) => { this.fail(error) })
     }))
     this.disposers.push(this.ctx.on('agent/disposed', ({ agent: subject }) => {
-      if (subject !== this.agent) return
+      if (subject !== this.agent || this.switchingSessions) return
       this.transcript?.notice(copy.commands.disposed, 'warning')
       this.requestExit(0)
     }))
@@ -1336,7 +1383,7 @@ export class TerminalApp {
       /* v8 ignore next -- the question answerer presents request.agent, not this dependency */
       agent: () => this.agent,
       requestRender: () => { this.tui?.requestRender() },
-    }, this.config.sessionId, this.modal))
+    }, () => this.activeSessionId, this.modal))
     this.disposers.push(registerApprovalAnswerer({
       ctx: this.ctx,
       dock: this.interactionDock(),
@@ -1346,7 +1393,7 @@ export class TerminalApp {
       agent: () => this.agent,
       /* v8 ignore next -- approvals carry no timed-wait countdown to repaint */
       requestRender: () => { this.tui?.requestRender() },
-    }, this.config.sessionId, this.modal))
+    }, () => this.activeSessionId, this.modal))
   }
 
   /** @returns a title line combining the Session title and the configured prefix. */
@@ -1376,23 +1423,15 @@ export class TerminalApp {
     const query = this.ctx.get('sessionQuery')
     if (query === undefined) throw new TuiError('TUI_COMPOSITION_MISSING', 'terminal-ui requires the sessionQuery service to read Session history')
     const buffered: SessionEvent[] = []
-    let live = false
     const stop = this.ctx.on('session/event', (session, event) => {
-      if (session !== agent.session) return
-      if (!live) {
-        buffered.push(event)
-        return
-      }
-      this.appendEvent(event)
+      if (session === agent.session) buffered.push(event)
     })
-    this.disposers.push(stop)
     try {
       using observation = await query.observeSession(agent.session.id, { projectionMode: 'all' })
       for (const event of await observation.data.readEvents()) this.appendEvent(event)
-      live = true
       for (const event of buffered) this.appendEvent(event)
     } finally {
-      live = true
+      stop()
     }
   }
 
@@ -1761,8 +1800,8 @@ export class TerminalApp {
     const choices = new Map<string, SessionChoice>()
     for (const record of records) {
       const header = record.header
-      if (header.origin === 'subagent' || header.parentSession !== undefined) continue
-      if (header.id === this.config.sessionId) continue
+      if (isUnadoptableSessionHeader(header)) continue
+      if (header.id === this.activeSessionId) continue
       const disabled = this.sessionDisabled(record)
       choices.set(header.id, { record, ...(disabled === undefined ? {} : { disabled }) })
       rows.push({
@@ -1805,7 +1844,7 @@ export class TerminalApp {
       return
     }
     const id = SessionId(requested)
-    if (id === this.config.sessionId) {
+    if (id === this.activeSessionId) {
       this.transcript?.notice(copy.sessions.same)
       return
     }
@@ -1859,7 +1898,7 @@ export class TerminalApp {
       // Release the read lease before any teardown: the launcher disposes the
       // tree that owns the observation once the handoff begins.
       observation[Symbol.dispose]()
-      if (header.origin === 'subagent' || header.parentSession !== undefined) {
+      if (isUnadoptableSessionHeader(header)) {
         this.transcript?.notice(copy.sessions.disabled.subagent)
         return
       }
@@ -1902,6 +1941,7 @@ export class TerminalApp {
     } catch (error: unknown) {
       this.transcript?.notice(copy.sessions.failed(errorMessage(error)))
     } finally {
+      /* v8 ignore next -- terminal teardown during an in-flight rewind leaves switchingSessions inert */
       if (!this.disposed) this.switchingSessions = false
     }
   }
@@ -1944,13 +1984,164 @@ export class TerminalApp {
    */
   private sessionDisabled(record: SessionRecord): string | undefined {
     if (record.formatStatus === 'migration-required') return copy.sessions.disabled.migration
-    if (record.header.origin === 'subagent' || record.header.parentSession !== undefined) {
+    if (isUnadoptableSessionHeader(record.header)) {
       return copy.sessions.disabled.subagent
     }
     if (record.live) return copy.sessions.disabled.live
     if (record.header.cwd === undefined) return copy.sessions.disabled.missingCwd
     if (record.header.agentPreset === undefined) return copy.sessions.disabled.missingPreset
     return undefined
+  }
+
+  /**
+   * Open the conversation `/rewind` chooser or immediately rewind to an
+   * explicit `last` / `#<turn>` checkpoint.
+   * @param argument - optional `last` or `#<turn>` selector.
+   */
+  private async rewindCommand(argument: string | undefined): Promise<void> {
+    if (this.switchingSessions) return
+    const agent = this.agent
+    /* v8 ignore next 4 -- the composer is live only after run() binds an Agent */
+    if (agent === undefined) {
+      this.transcript?.notice(copy.commands.agentNotReady)
+      return
+    }
+    if (agent.status === 'running' || this.activeBash !== undefined || this.btw.isRunning()) {
+      this.transcript?.notice(copy.rewind.busy)
+      return
+    }
+    if (this.ctx.get(SESSION_REWIND_SERVICE) === undefined) {
+      this.transcript?.notice(copy.rewind.unavailable)
+      return
+    }
+    const query = this.ctx.get('sessionQuery')
+    /* v8 ignore next 4 -- the terminal plugin injects sessionQuery before activation */
+    if (query === undefined) {
+      this.transcript?.notice(copy.rewind.failedNotice('the sessionQuery service is not composed'))
+      return
+    }
+    let checkpoints: readonly RewindCheckpoint[]
+    try {
+      await this.ctx.sessions.flush(agent.session)
+      using observation = await query.observeSession(agent.session.id)
+      checkpoints = collectRewindCheckpoints(await observation.data.readEvents(), copy.rewind)
+    } catch (error: unknown) {
+      this.transcript?.notice(copy.rewind.failedNotice(errorMessage(error)))
+      return
+    }
+    if (checkpoints.length === 0) {
+      this.transcript?.notice(copy.rewind.empty)
+      return
+    }
+    const resolution = resolveRewindArgument(checkpoints, argument)
+    if (resolution.kind === 'invalid') {
+      this.transcript?.notice(copy.rewind.usage)
+      return
+    }
+    if (resolution.kind === 'not-found') {
+      this.transcript?.notice(copy.rewind.notFound(resolution.turn))
+      return
+    }
+    if (resolution.kind === 'select') {
+      await this.performRewind(resolution.checkpoint)
+      return
+    }
+    const byTurn = new Map(checkpoints.map(item => [String(item.turn), item]))
+    const rows: BottomListItem[] = checkpoints.map(item => ({
+      value: String(item.turn),
+      label: item.label,
+      ...(item.description === undefined ? {} : { description: item.description }),
+    }))
+    this.completion?.close()
+    this.closeConfigPanel()
+    this.bottomList?.open(
+      copy.rewind.title,
+      rows,
+      (selected) => {
+        const checkpoint = byTurn.get(selected.value)
+        /* v8 ignore next -- chooser items are populated directly from byTurn */
+        if (checkpoint === undefined) return
+        void this.performRewind(checkpoint)
+      },
+      () => {},
+      rows.length - 1,
+    )
+  }
+
+  /**
+   * Replace the presented Session with a `rewind` child forked before
+   * `checkpoint`, rebuild the transcript in place, and restore the retracted
+   * user prompt into the composer editor.
+   * @param checkpoint - chosen user-turn checkpoint to retract.
+   */
+  private async performRewind(checkpoint: RewindCheckpoint): Promise<void> {
+    /* v8 ignore next -- rewindCommand checks switchingSessions and closes the chooser on selection */
+    if (this.switchingSessions) return
+    const agent = this.agent
+    /* v8 ignore next -- rewindCommand validates a bound Agent before opening or selecting */
+    if (agent === undefined) return
+    if (agent.status === 'running' || this.activeBash !== undefined || this.btw.isRunning()) {
+      this.transcript?.notice(copy.rewind.busy)
+      return
+    }
+    const rewindService = this.ctx.get(SESSION_REWIND_SERVICE)
+    /* v8 ignore next 4 -- rewindCommand checks SESSION_REWIND_SERVICE before opening */
+    if (rewindService === undefined) {
+      this.transcript?.notice(copy.rewind.unavailable)
+      return
+    }
+    this.switchingSessions = true
+    try {
+      /* v8 ignore next -- run() installs this.selection before startTerminal enables commands */
+      const carrySelection = this.selection?.current ?? initialSelection(agent)
+      const carryPermission = checkpoint.boundarySeq === null
+        ? this.ctx.get('permissionPresets')?.current(agent.session)
+        : undefined
+      const carryTeamEnabled = checkpoint.boundarySeq === null ? this.teamMode()?.enabled : undefined
+      const nextAgent = await rewindService.rewind({
+        sourceSessionId: agent.session.id,
+        boundarySeq: checkpoint.boundarySeq,
+        selection: carrySelection,
+      })
+      /* v8 ignore next -- terminal teardown during an in-flight rewind stops UI updates */
+      if (this.disposed) return
+      if (carryPermission !== undefined) {
+        try {
+          this.ctx.get('permissionPresets')?.set(nextAgent.session, carryPermission)
+        } catch (error: unknown) {
+          // Derived custom policy knobs fall back to the new Session's default preset.
+          void error
+        }
+      }
+      if (carryTeamEnabled === true) {
+        await (this.ctx.get('agentTeams') as TeamModeService | undefined)?.setEnabled(nextAgent, true)
+      }
+      this.lastIdleEscAt = 0
+      this.pendingImages = []
+      this.closeQueuePanel()
+      this.btw.reset()
+      this.syncBtw()
+      this.activeSessionId = nextAgent.session.id
+      this.bindAgent(nextAgent)
+      this.selection?.rebind?.(nextAgent, carrySelection)
+      nextAgent.model.select(carrySelection)
+      this.transcript?.clear()
+      this.lastSeq = -1
+      await this.observeHistory(nextAgent)
+      this.setBashMode(null)
+      this.editor?.setText(checkpoint.promptText)
+      this.transcript?.notice(copy.rewind.rewound(checkpoint.turn))
+      this.tui?.terminal.setTitle(this.titleLine())
+      this.footer?.invalidate()
+      this.syncComposerAppearance()
+      this.updateActivity()
+      this.redrawTranscript()
+    } catch (error: unknown) {
+      this.transcript?.notice(copy.rewind.failedNotice(errorMessage(error)))
+    } finally {
+      /* v8 ignore next -- terminal teardown during an in-flight rewind leaves switchingSessions inert */
+      if (!this.disposed) this.switchingSessions = false
+    }
   }
 
   /**

@@ -21,6 +21,7 @@ import { TuiError } from './error.ts'
 export { Config } from './config.ts'
 export type { TerminalCommand, TerminalDockComponent, TerminalUi } from './contribution.ts'
 export type { SessionHandoff } from './handoff.ts'
+export type { SessionRewind, SessionRewindRequest } from './rewind.ts'
 
 /** Stable Cordis plugin name. */
 export const name = 'terminal-ui'

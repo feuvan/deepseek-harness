@@ -5,7 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { AgentHandle, CreateAgentOptions, ResumeAgentOptions } from '@deepseek-ai/dsh-agent'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
-import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
 import { Session as ConcreteSession } from '@deepseek-ai/dsh-session-store'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
@@ -651,5 +651,213 @@ describe('tui-session', () => {
     expect(stderr).toBe(
       'dsh: session "session-recheck" changed agent preset to "ptc" while the terminal was resuming it\n',
     )
+  })
+
+  it('resumes a rewind child Session with parentSession lineage while rejecting a side conversation', async () => {
+    const rewound = seedSession('session-rewound', {
+      cwd: WORKING_DIRECTORY,
+      origin: 'rewind',
+      parentSession: SessionId('session-source'),
+      agentPreset: 'standard',
+    })
+    const disposed: string[] = []
+    let resumedId: SessionId | undefined
+    const okMount = mount({ sessionId: 'session-rewound', resumeSessionId: 'session-rewound' }, {
+      configure: (ctx) => {
+        ctx.provide('fs', FILESYSTEM_STUB as never)
+        ctx.provide('sessionPersistence', {} as never)
+        ctx.provide('sessionQuery', {
+          observeSession: () => Promise.resolve(observeSession(rewound)),
+        } as never)
+        ctx.provide('agents', {
+          resume: (opts: ResumeAgentOptions) => {
+            resumedId = opts.resumeSessionId
+            return Promise.resolve(disposableHandle(disposed, 'rewound'))
+          },
+        } as never)
+      },
+    })
+    await vi.waitFor(() => { expect(resumedId).toBe(SessionId('session-rewound')) })
+    expect(okMount.exits).toEqual([])
+    await okMount.ctx.fiber.dispose()
+    expect(disposed).toEqual(['rewound'])
+
+    const side = seedSession('session-side', {
+      cwd: WORKING_DIRECTORY,
+      origin: 'side',
+      parentSession: SessionId('session-source'),
+      agentPreset: 'standard',
+    })
+    const badMount = mount({ sessionId: 'session-side', resumeSessionId: 'session-side' }, {
+      configure: (ctx) => {
+        ctx.provide('fs', FILESYSTEM_STUB as never)
+        ctx.provide('sessionPersistence', {} as never)
+        ctx.provide('sessionQuery', {
+          observeSession: () => Promise.resolve(observeSession(side)),
+        } as never)
+      },
+    })
+    await expect(badMount.exited).resolves.toBe(1)
+    expect(stderr).toContain('session "session-side" is a subagent or forked session')
+  })
+
+  it('provides terminalSessionRewind for both forked and Turn-1 recreated rewinds and preserves handle on failure', async () => {
+    const source = seedSession('session-source', { cwd: WORKING_DIRECTORY, agentPreset: 'ptc' })
+    const disposed: string[] = []
+    const flushed: SessionId[] = []
+    const forkedCalls: { childId: SessionId; options: unknown }[] = []
+    let clearedInbox = false
+    let failCreateFromData = false
+    const createGate = handleGate()
+    let blockNextCreate = false
+
+    const makeAgentHandle = (label: string, id: string): AgentHandle => ({
+      agent: { id: SessionId(id), session: seedSession(id, { cwd: WORKING_DIRECTORY, agentPreset: 'ptc' }) } as never,
+      dispose: async () => { disposed.push(label) },
+    })
+
+    const mounted = mount({ sessionId: 'session-source' }, {
+      configure: (ctx) => {
+        ctx.provide('fs', FILESYSTEM_STUB as never)
+        ctx.provide('sessionPersistence', {} as never)
+        ctx.provide('sessions', {
+          get: (id: SessionId) => (id === source.id ? source : undefined),
+          flush: async (s: Session) => { flushed.push(s.id) },
+        } as never)
+        ctx.provide('sessionQuery', {
+          observeSession: (id: SessionId) => {
+            if (id === SessionId('session-no-preset')) {
+              return Promise.resolve(observeSession(seedSession('session-no-preset', { cwd: WORKING_DIRECTORY })))
+            }
+            const base = observeSession(source)
+            return Promise.resolve({
+              ...base,
+              data: {
+                ...base.data,
+                fork: async (childId: SessionId, options: unknown) => {
+                  forkedCalls.push({ childId, options })
+                  return { childId } as never
+                },
+              },
+            })
+          },
+        } as never)
+        let createIndex = 0
+        ctx.provide('agents', {
+          create: async (options: CreateAgentOptions) => {
+            createIndex += 1
+            if (createIndex === 1) {
+              await options.setup?.(new Context(), {} as never)
+              return makeAgentHandle('initial', options.sessionId ?? 'session-source')
+            }
+            if (blockNextCreate) {
+              await options.setup?.(new Context(), {} as never)
+              return await createGate.promise
+            }
+            await options.setup?.(new Context(), {} as never)
+            return makeAgentHandle('recreated', options.sessionId ?? 'session-recreated')
+          },
+          createFromData: async (_data: unknown, options: { setup?: (c: Context, a: { inbox: { clear(): void } }) => Promise<void> }) => {
+            if (failCreateFromData) throw new Error('fork mount failed')
+            await options.setup?.(new Context(), { inbox: { clear: () => { clearedInbox = true } } })
+            return makeAgentHandle('forked', 'session-forked')
+          },
+        } as never)
+      },
+    })
+
+    await vi.waitFor(() => { expect(mounted.presets.mounted).toHaveLength(1) })
+    const rewindService = mounted.ctx.get('terminalSessionRewind')!
+    expect(rewindService).toBeDefined()
+
+    // 1. Failed rewind leaves the initial handle undisposed
+    failCreateFromData = true
+    await expect(rewindService.rewind({
+      sourceSessionId: source.id,
+      boundarySeq: SessionSeq(3),
+    })).rejects.toThrow('fork mount failed')
+    expect(disposed).toEqual([])
+    failCreateFromData = false
+
+    // 2. Missing preset on source throws TUI_MISSING_PRESET
+    await expect(rewindService.rewind({
+      sourceSessionId: SessionId('session-no-preset'),
+      boundarySeq: null,
+    })).rejects.toThrow('recorded no agent preset')
+
+    // 3. Forked rewind (`boundarySeq !== null`) flushes, forks with `origin: 'rewind'`, clears inbox, and disposes `initial`
+    const forkedAgent = await rewindService.rewind({
+      sourceSessionId: source.id,
+      boundarySeq: SessionSeq(5),
+      selection: { provider: 'p2', model: 'm2' },
+    })
+    expect(forkedAgent.id).toBe(SessionId('session-forked'))
+    expect(flushed).toContain(source.id)
+    expect(clearedInbox).toBe(true)
+    expect(forkedCalls).toHaveLength(2)
+    expect(forkedCalls[1]?.options).toEqual({
+      at: 5,
+      meta: {
+        cwd: WORKING_DIRECTORY,
+        origin: 'rewind',
+        parentSession: source.id,
+        agentPreset: 'ptc',
+      },
+    })
+    expect(disposed).toEqual(['initial'])
+
+    // 4. Turn-1 rewind (`boundarySeq === null`) + concurrent in-flight rejection
+    blockNextCreate = true
+    const pendingRecreate = rewindService.rewind({
+      sourceSessionId: source.id,
+      boundarySeq: null,
+    })
+    await expect(rewindService.rewind({
+      sourceSessionId: source.id,
+      boundarySeq: null,
+    })).rejects.toThrow('already being rewound')
+    createGate.resolve(makeAgentHandle('recreated', 'session-recreated'))
+    const recreatedAgent = await pendingRecreate
+    expect(recreatedAgent.id).toBe(SessionId('session-recreated'))
+    expect(disposed).toEqual(['initial', 'forked'])
+
+    // Disposing the plugin fiber disposes the latest active handle (`recreated`)
+    await mounted.ctx.fiber.dispose()
+    expect(disposed).toEqual(['initial', 'forked', 'recreated'])
+
+    // Missing sessionPersistence / sessionQuery rejections
+    const bare = mount({ sessionId: 'session-bare' }, {
+      configure: (ctx) => {
+        ctx.provide('agents', { create: async () => makeAgentHandle('bare', 'session-bare') } as never)
+      },
+    })
+    const bareRewind = bare.ctx.get('terminalSessionRewind')!
+    await expect(bareRewind.rewind({ sourceSessionId: SessionId('s'), boundarySeq: null }))
+      .rejects.toThrow('sessionPersistence')
+    bare.ctx.provide('sessionPersistence', {} as never)
+    await expect(bareRewind.rewind({ sourceSessionId: SessionId('s'), boundarySeq: null }))
+      .rejects.toThrow('sessionQuery')
+
+    // Rewind while loader still blocks initial startup (`slot.current === undefined`) succeeds without a previous handle
+    const neverLoader = Promise.withResolvers<undefined>()
+    const preStart = mount({ sessionId: 'session-pending' }, {
+      configure: (ctx) => {
+        ctx.provide('loader', { await: () => neverLoader.promise } as never)
+        ctx.provide('fs', FILESYSTEM_STUB as never)
+        ctx.provide('sessionPersistence', {} as never)
+        ctx.provide('sessionQuery', {
+          observeSession: () => Promise.resolve(observeSession(source)),
+        } as never)
+        ctx.provide('agents', {
+          create: async (opts: CreateAgentOptions) => {
+            await opts.setup?.(new Context(), {} as never)
+            return makeAgentHandle('prestart', opts.sessionId ?? 'session-prestart')
+          },
+        } as never)
+      },
+    })
+    const preStartRewind = preStart.ctx.get('terminalSessionRewind')!
+    const preAgent = await preStartRewind.rewind({ sourceSessionId: source.id, boundarySeq: null })
+    expect(preAgent.id).toBeDefined()
   })
 })

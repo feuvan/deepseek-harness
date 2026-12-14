@@ -29,6 +29,7 @@ interface ComposerHarness {
   readonly btwArgs: (string | undefined)[]
   readonly presetArgs: (string | undefined)[]
   readonly resumeArgs: (string | undefined)[]
+  readonly rewindArgs: (string | undefined)[]
   readonly cardArgs: (string | undefined)[]
   readonly configures: string[]
   readonly notices: string[]
@@ -67,6 +68,7 @@ async function composerHarness(options: {
   const btwArgs: (string | undefined)[] = []
   const presetArgs: (string | undefined)[] = []
   const resumeArgs: (string | undefined)[] = []
+  const rewindArgs: (string | undefined)[] = []
   const cardArgs: (string | undefined)[] = []
   const configures: string[] = []
   const notices: string[] = []
@@ -93,6 +95,7 @@ async function composerHarness(options: {
     preset: (argument) => { local.push('preset'); presetArgs.push(argument) },
     sessions: () => { local.push('sessions') },
     resume: (argument) => { local.push('resume'); resumeArgs.push(argument) },
+    rewind: (argument) => { local.push('rewind'); rewindArgs.push(argument) },
     terminal: () => { local.push('terminal') },
     exit: record('exit'),
   }
@@ -117,6 +120,7 @@ async function composerHarness(options: {
     btwArgs,
     presetArgs,
     resumeArgs,
+    rewindArgs,
     cardArgs,
     configures,
     notices,
@@ -143,6 +147,7 @@ describe('Composer.submit', () => {
     ['preset', 'preset'],
     ['sessions', 'sessions'],
     ['resume', 'resume'],
+    ['rewind', 'rewind'],
     ['exit', 'exit'],
     ['quit', 'exit'],
   ] as const)('runs the terminal-local /%s control', async (name, control) => {
@@ -161,6 +166,21 @@ describe('Composer.submit', () => {
 
     expect(harness.local).toEqual(['resume'])
     expect(harness.resumeArgs).toEqual(['session-other'])
+  })
+
+  it('dispatches /rewind with optional last or turn selector', async () => {
+    const harness = await composerHarness()
+
+    harness.composer.submit('/rewind')
+    harness.composer.submit('/rewind last')
+    harness.composer.submit('/rewind #2')
+
+    expect(harness.local).toEqual(['rewind', 'rewind', 'rewind'])
+    expect(harness.rewindArgs).toEqual([undefined, 'last', '#2'])
+    expect(harness.composer.slashCommands()).toContainEqual(expect.objectContaining({
+      name: 'rewind',
+      argumentHint: '[last|#<turn>]',
+    }))
   })
 
   it('dispatches /btw with a side question or bare reopen', async () => {
@@ -419,7 +439,7 @@ describe('Composer.slashCommands', () => {
     const listed = harness.composer.slashCommands()
 
     expect(listed.map(command => command.name)).toEqual([
-      'help', 'status', 'model', 'clear', 'reasoning', 'cards', 'redraw', 'effort', 'permission', 'queue', 'steer', 'btw', 'config', 'login', 'account', 'update', 'plugin', 'preset', 'sessions', 'resume', 'terminal', 'exit', 'quit',
+      'help', 'status', 'model', 'clear', 'reasoning', 'cards', 'redraw', 'effort', 'permission', 'queue', 'steer', 'btw', 'config', 'login', 'account', 'update', 'plugin', 'preset', 'sessions', 'resume', 'rewind', 'terminal', 'exit', 'quit',
     ])
     expect(listed.every(command => command.description !== undefined && command.description.length > 0)).toBe(true)
   })
@@ -502,7 +522,7 @@ describe('Composer.statusLines', () => {
         reasoning: () => {}, cards: () => {}, redraw: () => {}, effort: () => {}, permission: () => {},
         queue: () => {}, steer: () => {}, btw: () => {}, config: () => {},
         login: () => {}, account: () => {}, update: () => {}, plugin: () => {},
-        preset: () => {}, sessions: () => {}, resume: () => {}, terminal: () => {}, exit: () => {},
+        preset: () => {}, sessions: () => {}, resume: () => {}, rewind: () => {}, terminal: () => {}, exit: () => {},
       },
       notice: () => {},
       busyEnter: 'queue',
@@ -802,7 +822,7 @@ describe('Composer.statusLines provider fallback', () => {
         reasoning: () => {}, cards: () => {}, redraw: () => {}, effort: () => {}, permission: () => {},
         queue: () => {}, steer: () => {}, btw: () => {}, config: () => {},
         login: () => {}, account: () => {}, update: () => {}, plugin: () => {},
-        preset: () => {}, sessions: () => {}, resume: () => {}, terminal: () => {}, exit: () => {},
+        preset: () => {}, sessions: () => {}, resume: () => {}, rewind: () => {}, terminal: () => {}, exit: () => {},
       },
       notice: () => {},
       busyEnter: 'queue',

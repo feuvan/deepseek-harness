@@ -54,11 +54,18 @@ export class BottomList {
    * @param items - selectable rows.
    * @param onSelect - receives the chosen row.
    * @param onCancel - closes the list without a choice.
+   * @param initialIndex - optional zero-based row selected when the list opens.
    */
-  open(title: string, items: readonly BottomListItem[], onSelect: (item: BottomListItem) => void, onCancel: () => void): void {
+  open(
+    title: string,
+    items: readonly BottomListItem[],
+    onSelect: (item: BottomListItem) => void,
+    onCancel: () => void,
+    initialIndex = 0,
+  ): void {
     this.title = title
     this.items = items
-    this.index = 0
+    this.index = items.length === 0 ? 0 : Math.max(0, Math.min(initialIndex, items.length - 1))
     this.onSelect = onSelect
     this.onCancel = onCancel
     this.requestRender()

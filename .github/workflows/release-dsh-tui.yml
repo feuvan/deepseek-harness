@@ -4,8 +4,10 @@ name: Release dsh-tui
 # publish the GitHub Release with install.sh and SHA256SUMS, and update the
 # feuvan/homebrew-dsh-tui tap via HOMEBREW_TAP_DEPLOY_KEY.
 #
-# macOS x64 builds on Apple Silicon (macos-latest) under Rosetta 2 + x64 Node
-# so releases do not depend on hosted Intel macOS runner availability.
+# Both macOS targets (arm64 and x64) cross-build deterministically on
+# ubuntu-latest (Zig C11 Node-API v8 Mach-O bundle + target-scoped pnpm deploy +
+# @yao-pkg/pkg SEA + rcodesign ad-hoc Mach-O code signing) so releases never
+# block or time out on hosted macOS runner queue starvation.
 on:
   push:
     tags:
@@ -133,36 +135,27 @@ jobs:
             target: node24-linux-x64
             runner: ubuntu-latest
             node_arch: x64
-            rosetta: false
+            cross_macos_arch: ''
           - platform: linux-arm64
             target: node24-linux-arm64
             runner: ubuntu-24.04-arm
             node_arch: arm64
-            rosetta: false
+            cross_macos_arch: ''
           - platform: macos-arm64
             target: node24-macos-arm64
-            runner: macos-latest
-            node_arch: arm64
-            rosetta: false
+            runner: ubuntu-latest
+            node_arch: x64
+            cross_macos_arch: arm64
           - platform: macos-x64
             target: node24-macos-x64
-            runner: macos-latest
+            runner: ubuntu-latest
             node_arch: x64
-            rosetta: true
+            cross_macos_arch: x64
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
           persist-credentials: false
-
-      - name: Ensure Rosetta 2 is available
-        if: matrix.rosetta
-        run: |
-          set -euo pipefail
-          if ! arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
-            sudo softwareupdate --install-rosetta --agree-to-license
-          fi
-          [ "$(arch -x86_64 /usr/bin/uname -m)" = "x86_64" ]
 
       - uses: pnpm/action-setup@v5.0.0
         with:
@@ -181,10 +174,16 @@ jobs:
           restore-keys: |
             pkg-fetch-${{ matrix.target }}-
 
+      - uses: actions/cache@v6.1.0
+        if: matrix.cross_macos_arch != ''
+        with:
+          path: ~/.cache/dsh-tui-cross-tools
+          key: dsh-tui-cross-tools-zig0.14.0-rcodesign0.29.0
+
       - name: Install locked dependencies
         shell: bash
         env:
-          ROSETTA: ${{ matrix.rosetta }}
+          CROSS_MACOS_ARCH: ${{ matrix.cross_macos_arch }}
           NODE_ARCH: ${{ matrix.node_arch }}
         run: |
           set -euo pipefail
@@ -195,23 +194,12 @@ jobs:
           fi
 
           run_install() {
-            if [ "$ROSETTA" = "true" ]; then
-              pnpm_js=""
-              for candidate in "$(dirname "$PNPM_HOME")/pnpm/bin/pnpm.cjs" "$(dirname "$PNPM_HOME")/pnpm/bin/pnpm.mjs"; do
-                if [ -f "$candidate" ]; then
-                  pnpm_js="$candidate"
-                  break
-                fi
-              done
-              if [ -n "$pnpm_js" ]; then
-                arch -x86_64 env npm_execpath="$pnpm_js" node "$pnpm_js" install --frozen-lockfile \
-                  --config.supportedArchitectures.os=darwin \
-                  --config.supportedArchitectures.cpu=x64
-              else
-                arch -x86_64 pnpm install --frozen-lockfile \
-                  --config.supportedArchitectures.os=darwin \
-                  --config.supportedArchitectures.cpu=x64
-              fi
+            if [ -n "$CROSS_MACOS_ARCH" ]; then
+              pnpm install --frozen-lockfile \
+                --config.supportedArchitectures.os=linux \
+                --config.supportedArchitectures.os=darwin \
+                --config.supportedArchitectures.cpu=x64 \
+                --config.supportedArchitectures.cpu="$CROSS_MACOS_ARCH"
             else
               pnpm install --frozen-lockfile
             fi
@@ -224,7 +212,7 @@ jobs:
           exit 1
 
       - name: Rebuild Linux node-pty against manylinux 2.28
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.cross_macos_arch == ''
         env:
           RUNNER_ARCH: ${{ runner.arch }}
         run: |
@@ -260,38 +248,128 @@ jobs:
             exit 1
           }
 
+      - name: Prepare macOS cross-build toolchain and native addon
+        if: matrix.cross_macos_arch != ''
+        shell: bash
+        env:
+          CROSS_MACOS_ARCH: ${{ matrix.cross_macos_arch }}
+        run: |
+          set -euo pipefail
+          cache_dir="$HOME/.cache/dsh-tui-cross-tools"
+          mkdir -p "$cache_dir"
+
+          zig_dir="$cache_dir/zig-linux-x86_64-0.14.0"
+          if [ ! -x "$zig_dir/zig" ]; then
+            rm -rf "$zig_dir"
+            curl -fL --retry 3 --retry-delay 3 \
+              https://ziglang.org/download/0.14.0/zig-linux-x86_64-0.14.0.tar.xz \
+              -o "$cache_dir/zig.tar.xz"
+            tar -xJf "$cache_dir/zig.tar.xz" -C "$cache_dir"
+            rm -f "$cache_dir/zig.tar.xz"
+          fi
+
+          rcodesign_cached="$cache_dir/rcodesign-0.29.0"
+          if [ ! -x "$rcodesign_cached" ]; then
+            rc_tmp="$(mktemp -d)"
+            curl -fL --retry 3 --retry-delay 3 \
+              https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz \
+              -o "$rc_tmp/rcodesign.tar.gz"
+            tar -xzf "$rc_tmp/rcodesign.tar.gz" -C "$rc_tmp"
+            found_rc="$(find "$rc_tmp" -type f -name rcodesign | head -n 1)"
+            [ -n "$found_rc" ] || { echo "::error::rcodesign binary missing from archive"; exit 1; }
+            install -m 0755 "$found_rc" "$rcodesign_cached"
+            rm -rf "$rc_tmp"
+          fi
+
+          sudo install -m 0755 "$rcodesign_cached" /usr/local/bin/rcodesign
+          printf '%s\n' \
+            '#!/usr/bin/env bash' \
+            'set -euo pipefail' \
+            'target="${!#}"' \
+            'exec /usr/local/bin/rcodesign sign "$target"' \
+            | sudo tee /usr/local/bin/codesign >/dev/null
+          sudo chmod 0755 /usr/local/bin/codesign
+
+          node_headers="$(dirname "$(dirname "$(command -v node)")")/include/node"
+          [ -f "$node_headers/node_api.h" ] || {
+            echo "::error::Node-API headers missing at $node_headers/node_api.h"
+            exit 1
+          }
+
+          case "$CROSS_MACOS_ARCH" in
+            arm64)
+              zig_target="aarch64-macos.11.0-none"
+              expected_macho="arm64"
+              ;;
+            x64)
+              zig_target="x86_64-macos.11.0-none"
+              expected_macho="x86_64"
+              ;;
+            *)
+              echo "::error::Unsupported CROSS_MACOS_ARCH=$CROSS_MACOS_ARCH"
+              exit 1
+              ;;
+          esac
+
+          addon_out="native/system/packages/darwin-${CROSS_MACOS_ARCH}/bin/system.node"
+          mkdir -p "$(dirname "$addon_out")"
+          "$zig_dir/zig" cc -target "$zig_target" \
+            -std=c11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
+            -DNAPI_VERSION=8 -I "$node_headers" \
+            -bundle -Wl,-undefined,dynamic_lookup \
+            -o "$addon_out" \
+            native/system/packages/entry/src/flock.c
+          /usr/local/bin/rcodesign sign "$addon_out"
+          addon_desc="$(file "$addon_out")"
+          echo "$addon_desc"
+          [[ "$addon_desc" == *"Mach-O 64-bit bundle ${expected_macho}"* ]] || {
+            echo "::error::Expected ${expected_macho} Mach-O bundle at ${addon_out}, got: ${addon_desc}"
+            exit 1
+          }
+
       - name: Build single-file runtime
         shell: bash
         env:
           DSH_BUILD_CLIENT_PROFILE: official
-          ROSETTA: ${{ matrix.rosetta }}
+          CROSS_MACOS_ARCH: ${{ matrix.cross_macos_arch }}
+          PLATFORM: ${{ matrix.platform }}
           TARGET: ${{ matrix.target }}
-          RUNNER_OS: ${{ runner.os }}
         run: |
           set -euo pipefail
-          extra_flags=()
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            extra_flags+=(--serial-build)
-          fi
-          if [ "$ROSETTA" = "true" ]; then
-            pnpm_js=""
-            for candidate in "$(dirname "$PNPM_HOME")/pnpm/bin/pnpm.cjs" "$(dirname "$PNPM_HOME")/pnpm/bin/pnpm.mjs"; do
-              if [ -f "$candidate" ]; then
-                pnpm_js="$candidate"
-                break
-              fi
-            done
-            arch -x86_64 env npm_execpath="$pnpm_js" node --import tsx/esm \
-              scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" "${extra_flags[@]}"
+          if [ -n "$CROSS_MACOS_ARCH" ]; then
+            pnpm run build --serial
+            # Re-compile the target macOS system.node in case the workspace build only built the Linux host addon
+            addon_out="native/system/packages/darwin-${CROSS_MACOS_ARCH}/bin/system.node"
+            [ -f "$addon_out" ] || { echo "::error::Missing cross-built $addon_out"; exit 1; }
+            trap 'git checkout -- scripts/python-runtime-deploy.pnpmfile.mjs' EXIT
+            node -e '
+              const fs = require("node:fs");
+              fs.appendFileSync(
+                "scripts/python-runtime-deploy.pnpmfile.mjs",
+                "\nconst baseUpdateConfig = hooks.updateConfig;\n"
+                + "hooks.updateConfig = (config) => {\n"
+                + "  const updated = baseUpdateConfig(config);\n"
+                + "  return {\n"
+                + "    ...updated,\n"
+                + "    supportedArchitectures: { os: [\"darwin\"], cpu: [process.env.CROSS_MACOS_ARCH] },\n"
+                + "    allowBuilds: { ...(updated.allowBuilds ?? {}), koffi: false, \"node-pty\": false, esbuild: false },\n"
+                + "  };\n"
+                + "};\n",
+              );
+            '
+            pnpm exec tsx scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" --skip-build
+            git checkout -- scripts/python-runtime-deploy.pnpmfile.mjs
+            trap - EXIT
+            /usr/local/bin/rcodesign sign "dist-exe/deepseek-harness-sdk-runtime-${PLATFORM}"
           else
-            pnpm exec tsx scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" "${extra_flags[@]}"
+            pnpm exec tsx scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" --serial-build
           fi
 
       - name: Package and smoke-test dsh-tui archive
         shell: bash
         env:
           PLATFORM: ${{ matrix.platform }}
-          ROSETTA: ${{ matrix.rosetta }}
+          CROSS_MACOS_ARCH: ${{ matrix.cross_macos_arch }}
           VERSION: ${{ needs.prepare.outputs.version }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
@@ -321,15 +399,17 @@ jobs:
                 exit 1
               }
             done
+            staged_addon="python/sdk-runtime/src/deepseek_harness_runtime/runtime/node/node_modules/@deepseek-ai/node-addon-system-darwin-${CROSS_MACOS_ARCH}/bin/system.node"
+            [ -f "$staged_addon" ] || {
+              echo "::error::Expected darwin-${CROSS_MACOS_ARCH} system.node in staged closure at ${staged_addon}"
+              exit 1
+            }
           fi
 
           cp -R "dist-exe/${PLATFORM}" "$stage/${PLATFORM}"
           printf '{"version":"%s","tag":"%s","channel":"github"}\n' "$VERSION" "$TAG" > "$stage/release.json"
 
-          if [ "$ROSETTA" = "true" ]; then
-            arch -x86_64 "$stage/dsh-tui" tui --help | grep -q "Usage: dsh"
-            arch -x86_64 "$stage/dsh-tui" plugin --help | grep -q "Usage: dsh plugin"
-          else
+          if [ -z "$CROSS_MACOS_ARCH" ]; then
             "$stage/dsh-tui" tui --help | grep -q "Usage: dsh"
             "$stage/dsh-tui" plugin --help | grep -q "Usage: dsh plugin"
           fi

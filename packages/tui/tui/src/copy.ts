@@ -233,6 +233,35 @@ const en = {
       missingPreset: 'cannot resume: no recorded agent preset',
     },
   },
+  /** Conversation `/rewind` chooser and notices. */
+  rewind: {
+    /** Chooser heading. */
+    title: 'Rewind conversation (select turn to retract)',
+    /** Placeholder when a turn carried only non-text attachments. */
+    nonTextPrompt: '[attachment]',
+    /** Tool-call count summary in a chooser row description. */
+    tools: (count: number): string => count === 1 ? '1 tool' : `${String(count)} tools`,
+    /** Outcome badge for a user-aborted turn without assistant text. */
+    aborted: 'aborted',
+    /** Outcome badge for a failed turn without assistant text. */
+    failed: 'failed',
+    /** Outcome badge for a crash-interrupted turn without assistant text. */
+    interrupted: 'interrupted',
+    /** Notice refusing a rewind while a turn or shell command runs. */
+    busy: 'Wait for the running turn to finish before rewinding.',
+    /** Notice when no human user turns exist yet. */
+    empty: 'No user turns to rewind in this Session.',
+    /** Notice when the composition provides no rewind service. */
+    unavailable: 'Conversation rewind is not available in this composition.',
+    /** Usage notice for an invalid `/rewind` argument. */
+    usage: 'Usage: /rewind [last|#<turn>]',
+    /** Notice when a requested turn number does not match any user turn. */
+    notFound: (turn: number): string => `Turn #${String(turn)} has no user prompt to rewind.`,
+    /** Confirmation notice after switching to the rewound Session. */
+    rewound: (turn: number): string => `Rewound to before turn #${String(turn)}; prompt restored to composer.`,
+    /** Notice when reading or creating the rewound Session fails. */
+    failedNotice: (message: string): string => `Could not rewind the Session: ${message}`,
+  },
   /** Tool-card visibility labels. */
   cards: {
     /** Localized mode names, keyed by mode id. */
@@ -363,6 +392,7 @@ const en = {
     preset: 'Show or switch the agent preset',
     sessions: 'Browse stored Sessions and resume one',
     resume: 'Resume a stored Session by id, or browse without an argument',
+    rewind: 'Rewind conversation history to before a user turn (or press Esc twice)',
     terminal: 'Show terminal, input, and rendering diagnostics',
     /** The Agent is not live yet. */
     agentNotReady: 'The agent is not ready yet.',
@@ -381,6 +411,7 @@ const en = {
       '  Enter              send, steer, or run a command',
       '  ! / !!             activate bash mode (! adds to context, !! local-only; Esc cancels)',
       '  Esc                interrupt; in fullscreen mode it first returns to the transcript bottom',
+      '  Esc Esc            open /rewind when idle with an empty prompt',
       '  Alt+Enter/Ctrl+J   insert a newline',
       '  Ctrl+C             cancel a running turn, then exit when idle',
       '  Ctrl+O             cycle collapsed, expanded, and hidden tool cards',
@@ -985,6 +1016,7 @@ export const chinese: Copy = {
     preset: '显示或切换 agent preset',
     sessions: '浏览已存会话并恢复其中一个',
     resume: '按标识恢复已存会话；不带参数时浏览会话',
+    rewind: '回退对话历史到指定用户轮次之前（或空闲时双击 Esc）',
     terminal: '显示终端、输入与渲染诊断信息',
     agentNotReady: 'Agent 尚未就绪。',
     disposed: 'Agent 已被释放；正在关闭终端。',
@@ -996,6 +1028,7 @@ export const chinese: Copy = {
       '  Enter              发送、steer 或执行命令',
       '  ! / !!             激活 Bash 模式（! 加入上下文，!! 仅本地；Esc 取消）',
       '  Esc                中断运行中的轮次；fullscreen 模式下先回到 transcript 底部',
+      '  Esc Esc            空闲且输入框为空时打开 /rewind 回退对话',
       '  Alt+Enter/Ctrl+J   插入换行',
       '  Ctrl+C             取消运行中的轮次，空闲时退出',
       '  Ctrl+O             在折叠、展开与隐藏工具卡之间循环',
@@ -1180,6 +1213,22 @@ export const chinese: Copy = {
       missingCwd: '无法恢复：未记录工作目录',
       missingPreset: '无法恢复：未记录 agent preset',
     },
+  },
+  /** 对话 `/rewind` 选择器与提示。 */
+  rewind: {
+    title: '回退对话历史（选择要撤回的轮次）',
+    nonTextPrompt: '[附件]',
+    tools: (count: number): string => `${String(count)} 次工具调用`,
+    aborted: '已中止',
+    failed: '失败',
+    interrupted: '已中断',
+    busy: '请等待当前轮次结束后再回退对话。',
+    empty: '当前会话还没有可回退的用户轮次。',
+    unavailable: '当前组合不支持回退对话历史。',
+    usage: '用法：/rewind [last|#<轮次号>]',
+    notFound: (turn: number): string => `未找到可回退的第 #${String(turn)} 轮用户提问。`,
+    rewound: (turn: number): string => `已回退至第 #${String(turn)} 轮之前，原提问已填回输入框。`,
+    failedNotice: (message: string): string => `无法回退会话：${message}`,
   },
   /** First-run model connection flow. */
   onboarding: {

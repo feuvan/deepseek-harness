@@ -95,14 +95,19 @@ export class ModalHost {
 /**
  * Register the terminal answerer for agent-initiated questions.
  * @param deps - interaction values.
- * @param sessionId - the Session this terminal presents.
+ * @param sessionId - the Session this terminal presents, or a getter when replaced in place.
  * @param modal - the shared modal queue.
  * @returns the listener disposer.
  */
-export function registerQuestionAnswerer(deps: InteractionDeps, sessionId: string, modal: ModalHost): () => void {
+export function registerQuestionAnswerer(
+  deps: InteractionDeps,
+  sessionId: string | (() => string),
+  modal: ModalHost,
+): () => void {
   return deps.ctx.on('user-questions/request', (request: AskUserQuestionRequest, next: () => Promise<AskUserQuestionAnswer>) => {
     const agent = request.agent
-    if (agent === undefined || agent.session.id !== sessionId) return next()
+    const targetId = typeof sessionId === 'function' ? sessionId() : sessionId
+    if (agent === undefined || agent.session.id !== targetId) return next()
     /* v8 ignore next -- the queue stores this closure before the panel assigns the real cancel */
     let cancel = (): void => {}
     return modal.run(() => { cancel() }, () => new Promise<AskUserQuestionAnswer>((resolve, reject) => {
@@ -154,13 +159,18 @@ export function registerQuestionAnswerer(deps: InteractionDeps, sessionId: strin
 /**
  * Register the terminal answerer for one-shot approvals.
  * @param deps - interaction values.
- * @param sessionId - the Session this terminal presents.
+ * @param sessionId - the Session this terminal presents, or a getter when replaced in place.
  * @param modal - the shared modal queue.
  * @returns the listener disposer.
  */
-export function registerApprovalAnswerer(deps: InteractionDeps, sessionId: string, modal: ModalHost): () => void {
+export function registerApprovalAnswerer(
+  deps: InteractionDeps,
+  sessionId: string | (() => string),
+  modal: ModalHost,
+): () => void {
   return deps.ctx.on('approval/request', (request, next) => {
-    if (request.agent.session.id !== sessionId) return next()
+    const targetId = typeof sessionId === 'function' ? sessionId() : sessionId
+    if (request.agent.session.id !== targetId) return next()
     /* v8 ignore next -- the queue stores this closure before the panel assigns the real cancel */
     let cancel = (): void => {}
     return modal.run(() => { cancel() }, () => new Promise<ApprovalOutcome>((resolve) => {
