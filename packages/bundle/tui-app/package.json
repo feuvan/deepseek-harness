@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tui-app",
   "description": "The dsh TUI bundle: terminal startup arguments and the single process-wide agent over dsh-base",
-  "version": "0.3.0-rc.1",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },

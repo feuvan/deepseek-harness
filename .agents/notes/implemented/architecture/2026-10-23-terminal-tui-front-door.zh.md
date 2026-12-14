@@ -16,7 +16,7 @@ Status: implemented
 
 终端是进程内 Cordis 插件，而不是 API Gateway、SDK 或 ACP 的客户端。那些接口刻意省略 DSH 呈现：SDK 转发会话事件但不提供工具呈现，ACP 仅用于自动化。进程内插件可以调用 `ctx.tools.get(name, agent)` 取得实际执行的精确定义、同步读取会话投影，并注册交互应答者，无需 wire 协议。它无法使用 `api/remotes` 的 Client 面，因为后者需要 Gateway、浏览器 Trust 载体与 Web BFF。
 
-历史是 append-origin transcript，在订阅 `session/event` 之后通过 `ctx.sessionQuery.observeSession()` 读取。终端不使用已废弃的同步会话读取方法。实时助手帧为每次尝试更新一个待定块；同一步骤的持久定稿替换它。工具卡用记录的结果内容与 `meta` 调用 provider-neutral 呈现方法；呈现方法缺失、抛错或返回终端不渲染的视图时，回退到通用卡片与原始内容。[客户端派生呈现决策](2026-08-23-client-derived-tool-presentation.zh.md)为未来的非 Client 消费者留出了空间；本终端就是该 Host 本地消费者，而 Web Client 继续从原始事件派生自己的卡片。
+历史是 append-origin transcript，在订阅 `session/event` 之后通过 `ctx.sessionQuery.observeSession()` 读取。终端不使用已废弃的同步会话读取方法。实时助手帧为每次尝试更新一个待定块；同一步骤的持久定稿替换它。工具卡用记录的结果内容与 `meta` 调用 provider-neutral 呈现方法；呈现方法缺失、抛错或返回终端不渲染的视图时，回退到通用卡片与原始内容。[客户端派生呈现决策](../../archived/architecture/2026-08-23-client-derived-tool-presentation.md)为未来的非 Client 消费者留出了空间；本终端就是该 Host 本地消费者，而 Web Client 继续从原始事件派生自己的卡片。
 
 终端直接组装 base 的 agent 平面条目，且不挂载 agent preset 注册表。因此它拒绝恢复记录了 preset 的会话，而不是在与日志不符的组装下运行它。问题与审批通过既有 Agent 作用域 waterfall 应答，并由一个模态队列串行化，从而同一时刻只有一个面板拥有焦点。
 

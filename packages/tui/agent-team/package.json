@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tui-agent-team",
   "description": "Terminal Agent Teams surface: team strip, member and shared-task dock, and teammate transcripts over ctx.terminalUi",
-  "version": "0.3.0-rc.1",
+  "version": "0.3.0-rc.2",
   "publishConfig": {
     "access": "public"
   },
