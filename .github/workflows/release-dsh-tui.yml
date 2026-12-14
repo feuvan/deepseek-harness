@@ -1,0 +1,747 @@
+name: Release dsh-tui
+
+# Build the four prebuilt dsh-tui archives (Linux x64/arm64, macOS arm64/x64),
+# publish the GitHub Release with install.sh and SHA256SUMS, and update the
+# feuvan/homebrew-dsh-tui tap via HOMEBREW_TAP_DEPLOY_KEY.
+#
+# macOS x64 builds on Apple Silicon (macos-latest) under Rosetta 2 + x64 Node
+# so releases do not depend on hosted Intel macOS runner availability.
+on:
+  push:
+    tags:
+      - 'dsh-tui-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: >-
+          Existing release tag to build and publish
+          (e.g. dsh-tui-v0.3.0-rc.2-20261214.1).
+        type: string
+        required: true
+      notes:
+        description: >-
+          Optional Markdown bullet list of release highlights; leave empty to
+          generate notes from commits since the previous dsh-tui-v* tag.
+        type: string
+        required: false
+        default: ''
+      update_homebrew:
+        description: Update feuvan/homebrew-dsh-tui after publishing the GitHub Release.
+        type: boolean
+        required: false
+        default: true
+      mark_latest:
+        description: >-
+          Mark the GitHub Release as Latest (required for
+          /releases/latest/download/install.sh and startup update checks).
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: release-dsh-tui-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DSH_TELEMETRY_DISABLED: '1'
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
+jobs:
+  prepare:
+    name: prepare release metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      commit: ${{ steps.meta.outputs.commit }}
+      product_version: ${{ steps.meta.outputs.product_version }}
+      release_date: ${{ steps.meta.outputs.release_date }}
+      prev_tag: ${{ steps.meta.outputs.prev_tag }}
+      update_homebrew: ${{ steps.meta.outputs.update_homebrew }}
+      mark_latest: ${{ steps.meta.outputs.mark_latest }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve and validate tag metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_UPDATE_HOMEBREW: ${{ inputs.update_homebrew }}
+          INPUT_MARK_LATEST: ${{ inputs.mark_latest }}
+        run: |
+          set -euo pipefail
+          tag="$(printf '%s' "$INPUT_TAG" | xargs)"
+          if [[ ! "$tag" =~ ^dsh-tui-v([0-9]+\.[0-9]+\.[0-9]+[-0-9A-Za-z.]*)$ ]]; then
+            echo "::error::Invalid dsh-tui release tag '$tag'. Expected dsh-tui-v<semver>[-<build>]."
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+
+          git fetch --no-tags --force origin "refs/tags/${tag}:refs/tags/${tag}"
+          full_sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}")"
+          short_sha="$(git rev-parse --short=10 "$full_sha")"
+          product_version="$(git show "${full_sha}:package.json" | jq -r '.version')"
+
+          if [[ "$version" =~ -([0-9]{4})([0-9]{2})([0-9]{2})(\.[0-9]+)?$ ]]; then
+            release_date="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}"
+          else
+            release_date="$(TZ=Asia/Shanghai date +%Y-%m-%d)"
+          fi
+
+          prev_tag=""
+          if prev_candidate="$(git describe --tags --abbrev=0 --match 'dsh-tui-v*' "${full_sha}^" 2>/dev/null)"; then
+            prev_tag="$prev_candidate"
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            update_homebrew="${INPUT_UPDATE_HOMEBREW:-true}"
+            mark_latest="${INPUT_MARK_LATEST:-true}"
+          else
+            update_homebrew="true"
+            mark_latest="true"
+          fi
+
+          {
+            echo "tag=${tag}"
+            echo "version=${version}"
+            echo "commit=${short_sha}"
+            echo "product_version=${product_version}"
+            echo "release_date=${release_date}"
+            echo "prev_tag=${prev_tag}"
+            echo "update_homebrew=${update_homebrew}"
+            echo "mark_latest=${mark_latest}"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    name: build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            target: node24-linux-x64
+            runner: ubuntu-latest
+            node_arch: x64
+            rosetta: false
+          - platform: linux-arm64
+            target: node24-linux-arm64
+            runner: ubuntu-24.04-arm
+            node_arch: arm64
+            rosetta: false
+          - platform: macos-arm64
+            target: node24-macos-arm64
+            runner: macos-latest
+            node_arch: arm64
+            rosetta: false
+          - platform: macos-x64
+            target: node24-macos-x64
+            runner: macos-latest
+            node_arch: x64
+            rosetta: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
+
+      - name: Ensure Rosetta 2 is available
+        if: matrix.rosetta
+        run: |
+          set -euo pipefail
+          if ! arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          [ "$(arch -x86_64 /usr/bin/uname -m)" = "x86_64" ]
+
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-${{ matrix.platform }}
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          architecture: ${{ matrix.node_arch }}
+          cache: pnpm
+
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.pkg-cache
+          key: pkg-fetch-${{ matrix.target }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pkg-fetch-${{ matrix.target }}-
+
+      - name: Install locked dependencies
+        shell: bash
+        env:
+          ROSETTA: ${{ matrix.rosetta }}
+          NODE_ARCH: ${{ matrix.node_arch }}
+        run: |
+          set -euo pipefail
+          actual_arch="$(node -p 'process.arch')"
+          if [ "$actual_arch" != "$NODE_ARCH" ]; then
+            echo "::error::Expected Node process.arch=${NODE_ARCH}, got ${actual_arch}"
+            exit 1
+          fi
+
+          run_install() {
+            if [ "$ROSETTA" = "true" ]; then
+              pnpm_js=""
+              for candidate in "$(dirname "$PNPM_HOME")/pnpm/bin/pnpm.cjs" "$(dirname "$PNPM_HOME")/pnpm/bin/pnpm.mjs"; do
+                if [ -f "$candidate" ]; then
+                  pnpm_js="$candidate"
+                  break
+                fi
+              done
+              if [ -n "$pnpm_js" ]; then
+                arch -x86_64 env npm_execpath="$pnpm_js" node "$pnpm_js" install --frozen-lockfile \
+                  --config.supportedArchitectures.os=darwin \
+                  --config.supportedArchitectures.cpu=x64
+              else
+                arch -x86_64 pnpm install --frozen-lockfile \
+                  --config.supportedArchitectures.os=darwin \
+                  --config.supportedArchitectures.cpu=x64
+              fi
+            else
+              pnpm install --frozen-lockfile
+            fi
+          }
+
+          for attempt in 1 2 3; do
+            if run_install; then exit 0; fi
+            [ "$attempt" -lt 3 ] && sleep 10
+          done
+          exit 1
+
+      - name: Rebuild Linux node-pty against manylinux 2.28
+        if: runner.os == 'Linux'
+        env:
+          RUNNER_ARCH: ${{ runner.arch }}
+        run: |
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            X64) image=quay.io/pypa/manylinux_2_28_x86_64 ;;
+            ARM64) image=quay.io/pypa/manylinux_2_28_aarch64 ;;
+            *) echo "::error::Unsupported Linux runner architecture $RUNNER_ARCH"; exit 1 ;;
+          esac
+          addon_dir="$(realpath packages/subprocess/subprocess-local/node_modules/node-pty)"
+          pnpm_setup_root="$(realpath "$(dirname "$(dirname "$PNPM_HOME")")")"
+          (cd "$addon_dir" && npm_config_build_from_source=true pnpm --config.verifyDepsBeforeRun=false run install)
+          addon="$addon_dir/build/Release/pty.node"
+          [ -f "$addon_dir/build/Makefile" ] || {
+            echo "::error::node-pty install did not generate $addon_dir/build/Makefile"
+            exit 1
+          }
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" \
+            -v "$HOME/.cache/node-gyp:$HOME/.cache/node-gyp:ro" \
+            -v "$pnpm_setup_root:$pnpm_setup_root:ro" \
+            -w "$addon_dir" \
+            "$image" \
+            bash -euxo pipefail -c \
+              'rm -rf build/Release && make -C build -j2 BUILDTYPE=Release'
+          [ -f "$addon" ] || { echo "::error::$addon missing after manylinux rebuild"; exit 1; }
+          readelf --version-info "$addon" | tee node-pty-glibc-versions.txt
+          maximum="$(sed -n 's/.*Name: GLIBC_\([0-9.]*\).*/\1/p' node-pty-glibc-versions.txt | sort -V | tail -1)"
+          [ -n "$maximum" ] || { echo "::error::No GLIBC requirements found in $addon"; exit 1; }
+          dpkg --compare-versions "$maximum" le 2.28 || {
+            echo "::error::node-pty addon requires GLIBC_$maximum (> 2.28)"
+            exit 1
+          }
+
+      - name: Build single-file runtime
+        shell: bash
+        env:
+          DSH_BUILD_CLIENT_PROFILE: official
+          ROSETTA: ${{ matrix.rosetta }}
+          TARGET: ${{ matrix.target }}
+          RUNNER_OS: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          extra_flags=()
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            extra_flags+=(--serial-build)
+          fi
+          if [ "$ROSETTA" = "true" ]; then
+            pnpm_js=""
+            for candidate in "$(dirname "$PNPM_HOME")/pnpm/bin/pnpm.cjs" "$(dirname "$PNPM_HOME")/pnpm/bin/pnpm.mjs"; do
+              if [ -f "$candidate" ]; then
+                pnpm_js="$candidate"
+                break
+              fi
+            done
+            arch -x86_64 env npm_execpath="$pnpm_js" node --import tsx/esm \
+              scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" "${extra_flags[@]}"
+          else
+            pnpm exec tsx scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" "${extra_flags[@]}"
+          fi
+
+      - name: Package and smoke-test dsh-tui archive
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ROSETTA: ${{ matrix.rosetta }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          stage_root="$RUNNER_TEMP/stage-${PLATFORM}"
+          stage="${stage_root}/dsh-tui"
+          out_dir="$PWD/dist-release"
+          rm -rf "$stage_root" "$out_dir"
+          mkdir -p "$stage" "$out_dir"
+
+          cp LICENSE "$stage/LICENSE"
+          cp THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md"
+          cp "dist-exe/deepseek-harness-sdk-runtime-${PLATFORM}" "$stage/dsh-tui"
+          cp "dist-exe/deepseek-harness-sdk-runtime-${PLATFORM}-rg" "$stage/dsh-tui-rg"
+          chmod 0755 "$stage/dsh-tui" "$stage/dsh-tui-rg"
+
+          if [[ "$PLATFORM" == macos-* ]]; then
+            cp "dist-exe/deepseek-harness-sdk-runtime-${PLATFORM}-spawn-helper" "$stage/dsh-tui-spawn-helper"
+            chmod 0755 "$stage/dsh-tui-spawn-helper"
+            expected_macho="arm64"
+            [ "$PLATFORM" = "macos-x64" ] && expected_macho="x86_64"
+            for bin_path in "$stage/dsh-tui" "$stage/dsh-tui-rg" "$stage/dsh-tui-spawn-helper"; do
+              desc="$(file "$bin_path")"
+              echo "$desc"
+              [[ "$desc" == *"Mach-O 64-bit executable ${expected_macho}"* ]] || {
+                echo "::error::Expected ${expected_macho} Mach-O binary at ${bin_path}, got: ${desc}"
+                exit 1
+              }
+            done
+          fi
+
+          cp -R "dist-exe/${PLATFORM}" "$stage/${PLATFORM}"
+          printf '{"version":"%s","tag":"%s","channel":"github"}\n' "$VERSION" "$TAG" > "$stage/release.json"
+
+          if [ "$ROSETTA" = "true" ]; then
+            arch -x86_64 "$stage/dsh-tui" tui --help | grep -q "Usage: dsh"
+            arch -x86_64 "$stage/dsh-tui" plugin --help | grep -q "Usage: dsh plugin"
+          else
+            "$stage/dsh-tui" tui --help | grep -q "Usage: dsh"
+            "$stage/dsh-tui" plugin --help | grep -q "Usage: dsh plugin"
+          fi
+
+          archive="${out_dir}/dsh-tui-${VERSION}-${PLATFORM}.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "$archive" -C "$stage_root" dsh-tui
+          tar -ztvf "$archive"
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: dsh-tui-archive-${{ matrix.platform }}
+          path: dist-release/dsh-tui-${{ needs.prepare.outputs.version }}-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [prepare, build]
+    name: publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      sha_linux_arm64: ${{ steps.checksums.outputs.sha_linux_arm64 }}
+      sha_linux_x64: ${{ steps.checksums.outputs.sha_linux_x64 }}
+      sha_macos_arm64: ${{ steps.checksums.outputs.sha_macos_arm64 }}
+      sha_macos_x64: ${{ steps.checksums.outputs.sha_macos_x64 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          pattern: dsh-tui-archive-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS and install.sh
+        id: checksums
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          for platform in linux-arm64 linux-x64 macos-arm64 macos-x64; do
+            file="dsh-tui-${VERSION}-${platform}.tar.gz"
+            [ -s "$file" ] || { echo "::error::Missing or empty archive ${file}"; exit 1; }
+          done
+
+          sha256sum \
+            "dsh-tui-${VERSION}-linux-arm64.tar.gz" \
+            "dsh-tui-${VERSION}-linux-x64.tar.gz" \
+            "dsh-tui-${VERSION}-macos-arm64.tar.gz" \
+            "dsh-tui-${VERSION}-macos-x64.tar.gz" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+
+          sha_of() {
+            awk -v f="dsh-tui-${VERSION}-$1.tar.gz" '$2 == f { print $1 }' SHA256SUMS
+          }
+          {
+            echo "sha_linux_arm64=$(sha_of linux-arm64)"
+            echo "sha_linux_x64=$(sha_of linux-x64)"
+            echo "sha_macos_arm64=$(sha_of macos-arm64)"
+            echo "sha_macos_x64=$(sha_of macos-x64)"
+          } >> "$GITHUB_OUTPUT"
+
+          cat > install.sh <<EOF
+          #!/bin/sh
+          # Install the prebuilt DeepSeek Harness TUI runtime for this platform.
+          # Shared DSH_HOME only: the TUI uses ~/.dsh and does not replace Desktop's dsh.
+          set -eu
+
+          REPO="${REPO}"
+          VERSION="${VERSION}"
+          TAG="dsh-tui-v\${VERSION}"
+          BASE="\${DSH_TUI_RELEASE_BASE:-https://github.com/\${REPO}/releases/download/\${TAG}}"
+          ROOT="\${DSH_TUI_ROOT:-\$HOME/.local/share/dsh-tui}"
+          BIN_DIR="\${DSH_TUI_BIN_DIR:-\$HOME/.local/bin}"
+
+          fail() {
+            printf '%s\n' "install-dsh-tui: \$*" >&2
+            exit 1
+          }
+
+          case "\$(uname -s):\$(uname -m)" in
+            Darwin:arm64) platform="macos-arm64" ;;
+            Darwin:x86_64) platform="macos-x64" ;;
+            Linux:x86_64) platform="linux-x64" ;;
+            Linux:aarch64|Linux:arm64) platform="linux-arm64" ;;
+            *) fail "unsupported platform \$(uname -s) \$(uname -m); supported: macOS arm64/x64, Linux x64/arm64" ;;
+          esac
+
+          asset="dsh-tui-\${VERSION}-\${platform}.tar.gz"
+          tmp="\$(mktemp -d)"
+          trap 'rm -rf "\$tmp"' EXIT HUP INT TERM
+
+          printf '%s\n' "Downloading \${asset}..."
+          curl -fL --retry 3 --proto '=https' --tlsv1.2 "\${BASE}/\${asset}" -o "\${tmp}/\${asset}"
+          curl -fL --retry 3 --proto '=https' --tlsv1.2 "\${BASE}/SHA256SUMS" -o "\${tmp}/SHA256SUMS"
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd "\$tmp" && grep "  \${asset}\\\$" SHA256SUMS | sha256sum -c -)
+          else
+            (cd "\$tmp" && grep "  \${asset}\\\$" SHA256SUMS | shasum -a 256 -c -)
+          fi
+
+          mkdir -p "\$ROOT"
+          tar -xzf "\${tmp}/\${asset}" -C "\$ROOT" --strip-components=1
+          chmod +x "\$ROOT/dsh-tui" "\$ROOT/dsh-tui-rg"
+          [ ! -f "\$ROOT/dsh-tui-spawn-helper" ] || chmod +x "\$ROOT/dsh-tui-spawn-helper"
+
+          mkdir -p "\$BIN_DIR"
+          wrapper="\${BIN_DIR}/dsh-tui"
+          cat > "\$wrapper" <<WRAPPER
+          #!/bin/sh
+          root="\$ROOT"
+          case "\\\${1-}" in
+            plugin)
+              shift
+              has_profile=0
+              for argument in "\\\$@"; do
+                case "\\\$argument" in
+                  --profile|--profile=*) has_profile=1 ;;
+                esac
+              done
+              if [ "\\\$has_profile" -eq 0 ]; then
+                set -- --profile tui "\\\$@"
+              fi
+              exec "\\\$root/dsh-tui" plugin "\\\$@"
+              ;;
+          esac
+          exec "\\\$root/dsh-tui" tui "\\\$@"
+          WRAPPER
+          chmod +x "\$wrapper"
+
+          if ! "\$wrapper" --help >/dev/null 2>&1; then
+            fail "installed runtime failed to start; check \$ROOT"
+          fi
+
+          printf '%s\n' "Installed dsh-tui \${VERSION} to \${ROOT}"
+          printf '%s\n' "Run: \${BIN_DIR}/dsh-tui"
+          case ":\${PATH}:" in
+            *":\${BIN_DIR}:"*) ;;
+            *) printf '%s\n' "Add \${BIN_DIR} to PATH to run it as: dsh-tui" ;;
+          esac
+          printf '%s\n' "Uses the shared ~/.dsh home; does not install or replace a global dsh."
+          EOF
+          chmod 0755 install.sh
+          sh -n install.sh
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          PRODUCT_VERSION: ${{ needs.prepare.outputs.product_version }}
+          PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
+          MARK_LATEST: ${{ needs.prepare.outputs.mark_latest }}
+          CUSTOM_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          highlights="$(printf '%s' "$CUSTOM_NOTES" | sed '/^[[:space:]]*$/d' || true)"
+          if [ -z "$highlights" ]; then
+            if [ -n "$PREV_TAG" ]; then
+              highlights="$(git log --no-merges --format='- %s (`%h`)' "${PREV_TAG}..refs/tags/${TAG}" | head -n 25)"
+            fi
+            if [ -z "$highlights" ]; then
+              highlights="- Built prebuilt standalone TUI runtime from commit \`${COMMIT}\` (upstream product version \`${PRODUCT_VERSION}\`)."
+            fi
+          fi
+
+          cat > release-assets/release-notes.md <<EOF
+          This is the standalone, prebuilt terminal build of the [\`${REPO}\`](https://github.com/${REPO}) TUI fork.
+
+          - Tag: \`${TAG}\`
+          - Commit: \`${COMMIT}\`
+          - Upstream product version: \`${PRODUCT_VERSION}\`
+
+          ## New in this build
+
+          ${highlights}
+
+          ## One-line install
+
+          \`\`\`sh
+          curl -fsSL https://github.com/${REPO}/releases/latest/download/install.sh | sh
+          \`\`\`
+
+          Then:
+
+          \`\`\`sh
+          ~/.local/bin/dsh-tui
+          \`\`\`
+
+          ## Homebrew
+
+          \`\`\`sh
+          brew install feuvan/dsh-tui/dsh-tui
+          \`\`\`
+
+          On Homebrew 7, trust the formula if prompted:
+
+          \`\`\`sh
+          brew trust --formula feuvan/dsh-tui/dsh-tui
+          brew install feuvan/dsh-tui/dsh-tui
+          \`\`\`
+
+          Then:
+
+          \`\`\`sh
+          dsh-tui
+          \`\`\`
+
+          ## Manual download
+
+          - \`dsh-tui-${VERSION}-macos-arm64.tar.gz\`
+          - \`dsh-tui-${VERSION}-macos-x64.tar.gz\`
+          - \`dsh-tui-${VERSION}-linux-x64.tar.gz\`
+          - \`dsh-tui-${VERSION}-linux-arm64.tar.gz\`
+
+          Each archive contains \`dsh-tui\`, its ripgrep/PTY sidecars, the platform resource directory, and a \`release.json\` version stamp. Extract it with \`tar -xzf\` and run \`./dsh-tui/dsh-tui tui\`.
+
+          ## Source install
+
+          https://gist.github.com/feuvan/9426596ae9129f147b1d6bf17a4fa167
+
+          ## Requirements and notes
+
+          - macOS: arm64 or x86_64; the runtime is bundled.
+          - Linux: x64 or arm64 with glibc; the runtime is bundled.
+          - \`DSH_HOME\` is intentionally shared (\`~/.dsh\`).
+          - \`dsh-tui plugin\` and \`/plugin add|remove\` require pnpm on PATH.
+          - Source installs need Node.js 24.22.3+ on the 24.x line, or 26.13.1+.
+
+          ## Changes
+
+          https://github.com/feuvan/homebrew-dsh-tui/blob/main/CHANGELOG.md
+          EOF
+
+          latest_flag="--latest=false"
+          if [ "$MARK_LATEST" = "true" ]; then
+            latest_flag="--latest"
+          fi
+
+          assets=(
+            "release-assets/dsh-tui-${VERSION}-linux-arm64.tar.gz"
+            "release-assets/dsh-tui-${VERSION}-linux-x64.tar.gz"
+            "release-assets/dsh-tui-${VERSION}-macos-arm64.tar.gz"
+            "release-assets/dsh-tui-${VERSION}-macos-x64.tar.gz"
+            "release-assets/install.sh"
+            "release-assets/SHA256SUMS"
+          )
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$REPO" --clobber "${assets[@]}"
+            edit_args=(--repo "$REPO" --title "DeepSeek Harness TUI ${VERSION}" --draft=false "$latest_flag")
+            if [ -n "$(printf '%s' "$CUSTOM_NOTES" | xargs)" ]; then
+              edit_args+=(--notes-file release-assets/release-notes.md)
+            fi
+            gh release edit "$TAG" "${edit_args[@]}"
+          else
+            gh release create "$TAG" \
+              --repo "$REPO" \
+              --verify-tag \
+              --title "DeepSeek Harness TUI ${VERSION}" \
+              --notes-file release-assets/release-notes.md \
+              "$latest_flag" \
+              "${assets[@]}"
+          fi
+
+  homebrew:
+    needs: [prepare, release]
+    if: needs.prepare.outputs.update_homebrew == 'true'
+    name: update feuvan/homebrew-dsh-tui
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Update and push feuvan/homebrew-dsh-tui
+        env:
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          TAP_REPO: feuvan/homebrew-dsh-tui
+          SOURCE_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          PRODUCT_VERSION: ${{ needs.prepare.outputs.product_version }}
+          RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
+          PREV_TAG: ${{ needs.prepare.outputs.prev_tag }}
+          CUSTOM_NOTES: ${{ inputs.notes }}
+          SHA_LINUX_ARM64: ${{ needs.release.outputs.sha_linux_arm64 }}
+          SHA_LINUX_X64: ${{ needs.release.outputs.sha_linux_x64 }}
+          SHA_MACOS_ARM64: ${{ needs.release.outputs.sha_macos_arm64 }}
+          SHA_MACOS_X64: ${{ needs.release.outputs.sha_macos_x64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(printf '%s' "$DEPLOY_KEY" | xargs)" ]; then
+            echo "::error::Missing HOMEBREW_TAP_DEPLOY_KEY secret; add a write-enabled deploy key for ${TAP_REPO}."
+            exit 1
+          fi
+
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/homebrew-tap-ssh.XXXXXX")"
+          tap_dir="$(mktemp -d "$RUNNER_TEMP/homebrew-tap-repo.XXXXXX")"
+          chmod 0700 "$ssh_dir"
+          trap 'rm -rf "$ssh_dir" "$tap_dir"' EXIT HUP INT TERM
+
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/id_ed25519"
+          chmod 0600 "$ssh_dir/id_ed25519"
+          ssh-keyscan -t ed25519,rsa github.com > "$ssh_dir/known_hosts" 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ${ssh_dir}/id_ed25519 -o UserKnownHostsFile=${ssh_dir}/known_hosts -o IdentitiesOnly=yes"
+
+          commit_bullets=""
+          if [ -n "$PREV_TAG" ]; then
+            commit_bullets="$(git log --no-merges --format='- %s (`%h`)' "${PREV_TAG}..refs/tags/${TAG}" | head -n 15 || true)"
+          fi
+          export COMMIT_BULLETS="$commit_bullets"
+
+          git clone --branch main --single-branch "git@github.com:${TAP_REPO}.git" "$tap_dir"
+
+          python3 - "$tap_dir" <<'PY'
+          import os
+          import pathlib
+          import re
+          import sys
+
+          tap = pathlib.Path(sys.argv[1])
+          repo = os.environ["SOURCE_REPO"]
+          tag = os.environ["TAG"]
+          version = os.environ["VERSION"]
+          commit = os.environ["COMMIT"]
+          product_version = os.environ["PRODUCT_VERSION"]
+          release_date = os.environ["RELEASE_DATE"]
+          custom_notes = os.environ.get("CUSTOM_NOTES", "").strip()
+          commit_bullets = os.environ.get("COMMIT_BULLETS", "").strip()
+
+          shas = {
+              "macos-arm64": os.environ["SHA_MACOS_ARM64"],
+              "macos-x64": os.environ["SHA_MACOS_X64"],
+              "linux-arm64": os.environ["SHA_LINUX_ARM64"],
+              "linux-x64": os.environ["SHA_LINUX_X64"],
+          }
+          for platform, digest in shas.items():
+              if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                  raise SystemExit(f"Invalid SHA256 digest for {platform}: {digest!r}")
+
+          formula_path = tap / "Formula" / "dsh-tui.rb"
+          formula = formula_path.read_text(encoding="utf-8")
+          formula, count = re.subn(r'(^\s*version\s+")[^"]+(")', rf"\g<1>{version}\2", formula, count=1, flags=re.M)
+          if count != 1:
+              raise SystemExit("Expected exactly one version declaration in Formula/dsh-tui.rb")
+
+          for platform, digest in shas.items():
+              pattern = re.compile(
+                  rf'(url\s+"https://github\.com/[^"]+/releases/download/)[^/]+/dsh-tui-[^"]+-{re.escape(platform)}\.tar\.gz("\s*\n\s*sha256\s+")[0-9a-f]{{64}}(")'
+              )
+              new_url = f"https://github.com/{repo}/releases/download/{tag}/dsh-tui-{version}-{platform}.tar.gz"
+              formula, count = pattern.subn(
+                  lambda m: f'url "{new_url}{m.group(2)}{digest}{m.group(3)}',
+                  formula,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one url/sha256 block for {platform} in Formula/dsh-tui.rb")
+          formula_path.write_text(formula, encoding="utf-8")
+
+          readme_path = tap / "README.md"
+          if readme_path.exists():
+              readme = readme_path.read_text(encoding="utf-8")
+              readme = re.sub(r"当前版本：`[^`]+`", f"当前版本：`{version}`", readme)
+              readme = re.sub(r"Current version: `[^`]+`", f"Current version: `{version}`", readme)
+              readme_path.write_text(readme, encoding="utf-8")
+
+          changelog_path = tap / "CHANGELOG.md"
+          if changelog_path.exists():
+              changelog = changelog_path.read_text(encoding="utf-8")
+              heading_prefix = f"### {version} "
+              if heading_prefix not in changelog:
+                  zh_body = custom_notes or commit_bullets or f"- 基于提交 `{commit}`（上游版本 `{product_version}`）构建预构建归档。"
+                  en_body = custom_notes or commit_bullets or f"- Built prebuilt archives from commit `{commit}` (upstream version `{product_version}`)."
+                  if not custom_notes:
+                      zh_body = f"{zh_body}\n- 基于提交 `{commit}`（上游版本 `{product_version}`）自动构建并更新四平台预构建归档。"
+                      en_body = f"{en_body}\n- Automatically built and updated four-platform prebuilt archives from commit `{commit}` (upstream version `{product_version}`)."
+                  zh_entry = f"## 简体中文\n\n### {version} · {release_date}\n\n{zh_body}\n"
+                  en_entry = f"## English\n\n### {version} · {release_date}\n\n{en_body}\n"
+                  changelog, zh_count = re.subn(r"^## 简体中文\s*\n", zh_entry, changelog, count=1, flags=re.M)
+                  changelog, en_count = re.subn(r"^## English\s*\n", en_entry, changelog, count=1, flags=re.M)
+                  if zh_count != 1 or en_count != 1:
+                      raise SystemExit("Expected both '## 简体中文' and '## English' headings in CHANGELOG.md")
+                  changelog_path.write_text(changelog, encoding="utf-8")
+          PY
+
+          cd "$tap_dir"
+          ruby -c Formula/dsh-tui.rb
+          git diff --check
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "feuvan/homebrew-dsh-tui is already up to date at ${VERSION}."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/dsh-tui.rb README.md CHANGELOG.md
+          git commit -m "chore(release): bump dsh-tui to ${VERSION}"
+          git push origin main
