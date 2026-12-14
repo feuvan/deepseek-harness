@@ -28,7 +28,7 @@ The terminal uses the composed `dsh-base` credential chain: the launch environme
 
 ## What you see
 
-The banner names the model and the Session. The transcript above the composer shows your prompts, streamed responses, tool cards, command results, and notices. The composer starts with `dsh>`. The footer shows the working directory, model and reasoning effort, token totals, context use, the permission preset, and whether the agent is idle or running.
+The banner names the model and the Session. The transcript above the composer shows your prompts, streamed responses, tool cards, command results, and notices. The composer starts with `dsh>`. The footer shows the working directory, model and reasoning effort, reasoning and tool-card visibility, token totals, context use, the permission preset, and whether the agent is idle or running.
 
 ### Keys
 
@@ -42,10 +42,10 @@ The banner names the model and the Session. The transcript above the composer sh
 | Ctrl+O | Cycle tool-card visibility (collapsed → expanded → hidden) |
 | Ctrl+R | Cycle reasoning visibility (compact → standard → detailed → verbose) |
 | Ctrl+L | Repaint the screen |
-| Esc | Cancel Bash mode or kill a running `!` command; otherwise interrupt a running turn when the composer is empty (or return to the bottom when scrolled in `fullscreen` mode) |
+| Esc | Dismiss or cancel `/btw`, or cancel Bash mode / kill a running `!` command; otherwise interrupt a running turn when the composer is empty (or return to the bottom when scrolled in `fullscreen` mode) |
 | Ctrl+V | Attach an image from the clipboard |
-| Shift+Tab | Cycle the permission mode |
-| Ctrl+E | Advance the current model's reasoning effort |
+| Shift+Tab | Cycle the permission mode for this session |
+| Ctrl+T | Advance the current model's reasoning effort |
 | PgUp / PgDn | Scroll the terminal scrollback in `inline` mode; page app-owned history in `fullscreen` mode |
 | Mouse wheel / drag | Native terminal scrolling and selection in `inline` mode; app-owned scrolling in `fullscreen` mode |
 | Ctrl+Home / Ctrl+End | `fullscreen` mode: load the full app history / jump to the newest output |
@@ -73,17 +73,17 @@ A question tagged as a plan review renders its own panel: the plan document is f
 
 ### Reasoning effort
 
-`Ctrl+E` cycles the effort levels the current model advertises and reports the new level in the transcript. The same choice can be made inside `/model` while selecting among models; both record the selection in the Session log. `Shift+Tab` cycles the composed permission presets instead and reports the selected mode.
+`Ctrl+T` cycles the effort levels the current model advertises and reports the new level in the transcript. The same choice can be made inside `/model` while selecting among models; both record the selection in the Session log. `Shift+Tab` cycles the composed permission presets for the current session only and reports the selected mode.
 
 ### Commands
 
-Terminal-only controls: `/help`, `/status`, `/model`, `/preset`, `/effort`, `/permission`, `/queue`, `/config`, `/plugin`, `/terminal`, `/clear`, `/reasoning`, `/cards`, `/redraw`, `/exit`, `/quit`. `/terminal` reports the renderer, terminal environment, focus, transcript size, and received wheel events.
+Terminal-only controls: `/help`, `/status`, `/model`, `/preset`, `/effort`, `/permission`, `/queue`, `/btw`, `/config`, `/plugin`, `/terminal`, `/clear`, `/reasoning`, `/cards`, `/redraw`, `/exit`, `/quit`. `/terminal` reports the renderer, terminal environment, focus, transcript size, and received wheel events. `/btw <question>` asks an ephemeral side question in a card above the composer without interrupting a running turn or adding anything to the Session history; the model can use read-only inspection tools (`read`, `grep`, `glob`, `web_search`, `web_fetch`) without modifying the workspace or prompting for approvals, bare `/btw` reopens the latest answer in the current session, `Tab` expands or collapses long answers (`↑/↓` and `PgUp/PgDn` scroll when expanded), `←/→` cycles session `/btw` answers when the composer is empty, and `Esc` (or `Enter` on an empty composer) cancels or dismisses the card while leaving the composer editable.
 
 Registered agent commands also work from the composer, including `/compact`, `/goal`, `/plan`, `/permission`, and skill invocations. Their recorded outcome appears in the transcript like any other command.
 
-`/model` opens the model list. Type to filter; `Ctrl+E` cycles the highlighted model's reasoning effort; Enter selects it for this session only. The switch is recorded in the Session log for later readers. Use `Ctrl+E` in the composer to change effort without opening the list; `Shift+Tab` changes the permission mode.
+`/model` opens the model list. Type to filter; `Ctrl+T` cycles the highlighted model's reasoning effort; Enter selects it for this session only. The switch is recorded in the Session log for later readers. Use `Ctrl+T` in the composer to change effort without opening the list; `Shift+Tab` changes the permission mode.
 
-`/effort` opens a bottom-dock chooser over the current model's levels, and `/effort high` (or any advertised level) applies one directly. `/permission` without an argument opens the same kind of list, showing every available permission preset with its description and marking the current one; `/permission <preset>` switches directly. Both go through the registered command, so the Session log records the switch. The footer always shows the effective level right after the model name, including the adapter default you never chose explicitly.
+`/effort` opens a bottom-dock chooser over the current model's levels, and `/effort high` (or any advertised level) applies one directly. `/permission` without an argument opens the same kind of list, showing every available permission preset with its description and marking the current one; `/permission <preset>` switches directly. Both switch the current session through the registered command and save configured presets (such as `read-only`, `workspace-write`, or `danger-full-access`) to the profile as the default for new sessions, as `/config` → Permissions also does; resumed sessions keep their own recorded permission, and session-only presets such as `auto` are not saved as defaults. The footer always shows the effective level right after the model name, including the adapter default you never chose explicitly.
 
 ### Command arguments
 
@@ -101,11 +101,11 @@ Ctrl+V attaches an image from your system clipboard to the next prompt, provided
 
 ### Reasoning visibility
 
-Reasoning blocks render at one of four visibility levels, matching the Desktop work-details modes: `compact` (a one-line preview), `standard` (a short preview), `detailed` (a longer preview), and `verbose` (the complete block). Ctrl+R cycles the levels, `/reasoning <level>` sets one directly (the localized names work too), and the footer shows the active level after the model and effort.
+Reasoning blocks render at one of four visibility levels, matching the Desktop work-details modes: `compact` (a one-line preview), `standard` (a short preview), `detailed` (a longer preview), and `verbose` (the complete block). Ctrl+R cycles the levels, `/reasoning <level>` sets one directly (the localized names work too), and every switch redraws the rendered transcript in place without appending a notice while updating the active level in the footer, `/status`, and `/config`.
 
 ### Tool cards
 
-Tool-card bodies render in one of three visibility modes: `collapsed` (a preview bounded by `previewLines`), `expanded` (the complete body), and `hidden` (no tool cards). Ctrl+O or `/cards` cycles the modes, `/cards <mode>` sets one directly (the localized names work too), and Tab completes the mode argument. Every change prints a `Tool cards: <mode>` notice, `/status` shows the active mode, and the Terminal display tab of `/config` cycles it through the same action.
+Tool-card bodies render in one of three visibility modes, independent of reasoning visibility: `collapsed` (a preview bounded by `previewLines`), `expanded` (the complete body), and `hidden` (no tool cards). Ctrl+O or `/cards` cycles the modes, `/cards <mode>` sets one directly (the localized names work too), and Tab completes the mode argument. Every switch redraws the rendered transcript in place without appending a notice, and the active mode appears in the footer, `/status`, and the Terminal display tab of `/config`.
 
 ### Configuration
 
@@ -149,7 +149,7 @@ The terminal replays the stored transcript before accepting input. It refuses an
 
 ## Exit
 
-`/exit`, `/quit`, or Ctrl+C while idle closes the terminal and restores your prompt. A running turn is cancelled, queued input is discarded, and the Session is flushed before the process exits.
+`/exit`, `/quit`, or Ctrl+C while idle closes the terminal, restores your prompt, and prints the command to resume the session (`dsh tui --resume <session-id>`, or `dsh-tui --resume <session-id>` for prebuilt installs). A running turn is cancelled, queued input is discarded, and the Session is flushed before the process exits.
 
 ## Related documentation
 

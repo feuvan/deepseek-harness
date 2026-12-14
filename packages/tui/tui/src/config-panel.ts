@@ -118,10 +118,13 @@ export interface ConfigPermissionOption {
 /** The permission-preset catalog face the row loader reads. */
 export interface ConfigPermissionService {
   /**
-   * Read the currently selectable presets.
-   * @returns the presets in contribution order.
+   * Read the currently selectable presets and those eligible as profile defaults.
+   * @returns the presets in contribution order and the configured default subset.
    */
-  catalog(): { readonly options: readonly ConfigPermissionOption[] }
+  catalog(): {
+    readonly options: readonly ConfigPermissionOption[]
+    readonly defaultOptions: readonly ConfigPermissionOption[]
+  }
 }
 
 /** The write actions the panel's actionable rows invoke. */
@@ -143,7 +146,7 @@ export interface ConfigPanelActions {
    */
   setTeamMode(enabled: boolean): ConfigActionOutcome
   /**
-   * Switch the current session's permission preset.
+   * Switch the current session's permission preset and persist eligible defaults.
    * @param value - the preset value to select.
    * @returns an optional result the panel reports.
    */
@@ -177,6 +180,17 @@ export interface ConfigPanelDeps {
   readonly permission: string | undefined
   /** Terminal display values from the resolved profile configuration. */
   readonly display: ConfigDisplayState
+  /** Localized label of the active tool-card visibility mode, when known. */
+  readonly cardsMode?: string | undefined
+  /** Localized label of the active reasoning-visibility level, when known. */
+  readonly reasoningLevel?: string | undefined
+  /**
+   * Whether configured permission presets persist to the active profile when
+   * selected. When `true`, rows in `catalog().defaultOptions` carry
+   * `scope: 'profile'` while current-session-only rows carry `scope: 'session'`;
+   * when `false` or omitted, all permission rows carry `scope: 'session'`.
+   */
+  readonly persistPermissions?: boolean | undefined
   /** Permission catalog; absent when the composition mounts no permission service. */
   readonly permissionPresets?: ConfigPermissionService | undefined
   /** Write actions for the actionable rows. */
@@ -384,6 +398,22 @@ function fallbackRow(section: ConfigSection, kind: ConfigFallback, label: string
 }
 
 /**
+ * Resolve the configuration layer owning one permission row.
+ * @param persist - whether profile settings persistence is composed.
+ * @param defaultValues - preset values eligible as profile defaults.
+ * @param value - preset value of the row.
+ * @returns `'profile'` when activating the row persists a profile default, otherwise `'session'`.
+ */
+function permissionScope(
+  persist: boolean | undefined,
+  defaultValues: ReadonlySet<string>,
+  value: string,
+): ConfigScope {
+  if (persist === true && defaultValues.has(value)) return 'profile'
+  return 'session'
+}
+
+/**
  * Rows for the permission section.
  * @param deps - the values the loader reads.
  * @returns one row per selectable preset, or a fallback row.
@@ -393,14 +423,15 @@ function permissionRows(deps: ConfigPanelDeps): ConfigRow[] {
   if (presets === undefined) {
     return [fallbackRow('permissions', 'unavailable', copy.config.unavailable('permissionPresets'))]
   }
-  const options = presets.catalog().options
-  if (options.length === 0) return [fallbackRow('permissions', 'empty', copy.config.none)]
-  return options.map(option => ({
+  const catalog = presets.catalog()
+  if (catalog.options.length === 0) return [fallbackRow('permissions', 'empty', copy.config.none)]
+  const defaultValues = new Set(catalog.defaultOptions.map(option => option.value))
+  return catalog.options.map(option => ({
     id: `permission.${option.value}`,
     section: 'permissions',
     label: option.name,
     value: '',
-    scope: 'session',
+    scope: permissionScope(deps.persistPermissions, defaultValues, option.value),
     readOnly: false,
     description: option.description ?? copy.config.descriptions.permission,
     ...(option.value === deps.permission ? { marker: copy.prompt.permissionCurrent } : {}),
@@ -480,7 +511,7 @@ function displayRows(deps: ConfigPanelDeps): ConfigRow[] {
       id: 'display.cards',
       section: 'display',
       label: copy.config.toolCards,
-      value: '',
+      value: deps.cardsMode ?? '',
       scope: 'session',
       readOnly: false,
       description: copy.config.descriptions.cards,
@@ -490,7 +521,7 @@ function displayRows(deps: ConfigPanelDeps): ConfigRow[] {
       id: 'display.reasoning',
       section: 'display',
       label: copy.config.reasoning,
-      value: '',
+      value: deps.reasoningLevel ?? '',
       scope: 'session',
       readOnly: false,
       description: copy.config.descriptions.reasoning,
@@ -524,7 +555,7 @@ function padEnd(text: string, width: number): string {
 
 /** The `/config` bottom dock: one tab per section over a scrolling row list. */
 export class ConfigPanel implements Component {
-  private readonly rows: readonly ConfigRow[]
+  private rows: readonly ConfigRow[]
   private readonly palette: Palette
   private readonly handlers: ConfigPanelHandlers
   private readonly bodyHeight: number
@@ -689,6 +720,14 @@ export class ConfigPanel implements Component {
     const row = this.activeRows()[this.cursor]
     const action = row?.activate === undefined ? copy.config.footerReadOnly : copy.config.footerAction
     return `${copy.config.tabHint} · ${action}`
+  }
+
+  /**
+   * Replace the row snapshot after an in-place action updates live Session or profile state.
+   * @param rows - refreshed rows in section order.
+   */
+  setRows(rows: readonly ConfigRow[]): void {
+    this.rows = rows
   }
 
   /** No cached state exists: the tab, cursor, and scroll window are read on each render. */

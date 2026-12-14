@@ -28,7 +28,7 @@ dsh --profile headless "run the tests"
 
 ## 界面
 
-横幅显示模型与会话。编辑器上方的 transcript（文本记录）显示你的提示、流式响应、工具卡、命令结果与通知。编辑器以 `dsh>` 开头。页脚显示工作目录、模型与推理强度、token 总量、上下文使用、权限预设，以及 agent 处于空闲还是运行中。
+横幅显示模型与会话。编辑器上方的 transcript（文本记录）显示你的提示、流式响应、工具卡、命令结果与通知。编辑器以 `dsh>` 开头。页脚显示工作目录、模型与推理强度、推理与工具卡可见性、token 总量、上下文使用、权限预设，以及 agent 处于空闲还是运行中。
 
 ### 按键
 
@@ -40,12 +40,12 @@ dsh --profile headless "run the tests"
 | Alt+Enter 或 Ctrl+J | 插入换行 |
 | Ctrl+C | 关闭打开的面板、取消运行中的轮次，或空闲时退出 |
 | Ctrl+O | 循环工具卡可见性（折叠 → 展开 → 隐藏） |
-| Ctrl+R | 显示或隐藏推理 |
+| Ctrl+R | 循环推理可见性（精简 → 标准 → 详细 → 完整） |
 | Ctrl+L | 重绘屏幕 |
-| Esc | 取消 Bash 模式或终止运行中的 `!` 命令；否则在编辑器为空时中断运行中的轮次（`fullscreen` 模式滚动时回到底部） |
+| Esc | 关闭或取消 `/btw`，或取消 Bash 模式 / 终止运行中的 `!` 命令；否则在编辑器为空时中断运行中的轮次（`fullscreen` 模式滚动时回到底部） |
 | Ctrl+V | 从剪贴板附加图片 |
-| Shift+Tab | 循环权限模式 |
-| Ctrl+E | 推进当前模型的推理强度 |
+| Shift+Tab | 在当前会话内循环权限模式 |
+| Ctrl+T | 推进当前模型的推理强度 |
 | PgUp / PgDn | `inline` 模式滚动终端 scrollback；`fullscreen` 模式翻动应用自管历史 |
 | 鼠标滚轮 / 拖拽 | `inline` 模式使用终端原生滚动与选择；`fullscreen` 模式为应用自管滚动 |
 | Ctrl+Home / Ctrl+End | `fullscreen` 模式：载入完整应用历史 / 跳到最新输出 |
@@ -73,17 +73,17 @@ dsh --profile headless "run the tests"
 
 ### 推理强度
 
-`Ctrl+E` 在当前模型声明的强度之间循环，并在 transcript 中报告新强度。也可以在 `/model` 中选择模型时做同样选择；两者都会把选择记入会话日志。`Shift+Tab` 则在组合的权限预设之间循环，并报告选中的模式。
+`Ctrl+T` 在当前模型声明的强度之间循环，并在 transcript 中报告新强度。也可以在 `/model` 中选择模型时做同样选择；两者都会把选择记入会话日志。`Shift+Tab` 则仅在当前会话内循环组合的权限预设，并报告选中的模式。
 
 ### 命令
 
-终端专属控制：`/help`、`/status`、`/model`、`/preset`、`/effort`、`/permission`、`/queue`、`/config`、`/plugin`、`/terminal`、`/clear`、`/reasoning`、`/cards`、`/redraw`、`/exit`、`/quit`。`/terminal` 显示渲染器、终端环境、焦点、transcript 规模与收到的滚轮事件。
+终端专属控制：`/help`、`/status`、`/model`、`/preset`、`/effort`、`/permission`、`/queue`、`/btw`、`/config`、`/plugin`、`/terminal`、`/clear`、`/reasoning`、`/cards`、`/redraw`、`/exit`、`/quit`。`/terminal` 显示渲染器、终端环境、焦点、transcript 规模与收到的滚轮事件。`/btw <question>` 在编辑器上方的临时卡片中提问旁路问题，不打断运行中的主轮次，也不写入会话历史；模型可调用只读检查工具（`read`、`grep`、`glob`、`web_search`、`web_fetch`）而不修改工作区或弹出审批，裸 `/btw` 重新打开当前会话最近的回答，`Tab` 展开或折叠长回答（展开后 `↑/↓` 与 `PgUp/PgDn` 滚动），编辑器为空时 `←/→` 切换本会话 `/btw` 历史，`Esc`（或编辑器为空时按 `Enter`）取消或关闭卡片，下方编辑器始终可继续输入。
 
 已注册的 agent 命令也可从编辑器使用，包括 `/compact`、`/goal`、`/plan`、`/permission` 以及 skill 调用。它们记录的结果会像其他命令一样出现在 transcript 中。
 
-`/model` 打开模型列表。输入以过滤；`Ctrl+E` 循环高亮模型的推理强度；Enter 仅为当前会话选择它。该切换会记入会话日志，供后续读者查看。在编辑器中直接按 `Ctrl+E` 可不开列表切换强度；`Shift+Tab` 切换权限模式。
+`/model` 打开模型列表。输入以过滤；`Ctrl+T` 循环高亮模型的推理强度；Enter 仅为当前会话选择它。该切换会记入会话日志，供后续读者查看。在编辑器中直接按 `Ctrl+T` 可不开列表切换强度；`Shift+Tab` 切换权限模式。
 
-`/effort` 在编辑器下方打开当前模型强度选择列表，`/effort high`（或任意已声明强度）直接应用。不带参数的 `/permission` 打开同类列表，逐项显示可用权限预设及说明并标记当前值；`/permission <preset>` 直接切换。两者都经过已注册命令，因此会话日志会记录切换。页脚始终在模型名之后显示实际生效的强度，包括你未显式选择的适配器默认值。
+`/effort` 在编辑器下方打开当前模型强度选择列表，`/effort high`（或任意已声明强度）直接应用。不带参数的 `/permission` 打开同类列表，逐项显示可用权限预设及说明并标记当前值；`/permission <preset>` 直接切换。两者都会通过已注册命令切换当前会话，并像 `/config` → 权限一样把已配置预设（如 `read-only`、`workspace-write`、`danger-full-access`）保存到 profile 作为后续新建会话的默认值；恢复的已有会话保留其自身记录的权限，`auto` 等仅限当前会话的预设不会保存为默认值。页脚始终在模型名之后显示实际生效的强度，包括你未显式选择的适配器默认值。
 
 ### 命令参数
 
@@ -101,11 +101,11 @@ Ctrl+V 把系统剪贴板中的图片附加到下一条提示，前提是所选�
 
 ### 推理显示
 
-推理块按四级可见性渲染，与 Desktop 的工作细节模式对应：`compact`（单行预览）、`standard`（短预览）、`detailed`（较长预览）、`verbose`（完整块）。Ctrl+R 循环切换，`/reasoning <level>` 直接设置（也接受中文级别名），页脚在模型与推理强度之后显示当前级别。
+推理块按四级可见性渲染，与 Desktop 的工作细节模式对应：`compact`（单行预览）、`standard`（短预览）、`detailed`（较长预览）、`verbose`（完整块）。Ctrl+R 循环切换，`/reasoning <level>` 直接设置（也接受中文级别名）；每次切换都会原地重绘已渲染的会话而不追加通知，并同步更新页脚、`/status` 与 `/config` 中的当前级别。
 
 ### 工具卡
 
-工具卡正文有三种可见模式：`collapsed`（按 `previewLines` 限制的预览）、`expanded`（完整正文）、`hidden`（不显示工具卡）。Ctrl+O 或 `/cards` 循环切换，`/cards <mode>` 直接设置（也接受中文模式名），Tab 可补全模式参数。每次切换都会打印 `工具卡：<模式>` 通知，`/status` 显示当前模式，`/config` 的 Terminal display tab 通过同一动作循环切换。
+工具卡正文有三种可见模式，与推理可见性彼此独立：`collapsed`（按 `previewLines` 限制的预览）、`expanded`（完整正文）、`hidden`（不显示工具卡）。Ctrl+O 或 `/cards` 循环切换，`/cards <mode>` 直接设置（也接受中文模式名），Tab 可补全模式参数。每次切换都会原地重绘已渲染的会话而不追加通知，当前模式同时显示在页脚、`/status` 以及 `/config` 的终端显示 tab 中。
 
 ### 配置
 
@@ -149,7 +149,7 @@ dsh tui --resume session-<id>
 
 ## 退出
 
-空闲时 `/exit`、`/quit` 或 Ctrl+C 会关闭终端并恢复你的提示符。运行中的轮次会被取消，排队输入被丢弃，会话在进程退出前 flush。
+空闲时 `/exit`、`/quit` 或 Ctrl+C 会关闭终端、恢复你的提示符，并输出恢复该会话的命令行（`dsh tui --resume <session-id>`，预构建安装为 `dsh-tui --resume <session-id>`）。运行中的轮次会被取消，排队输入被丢弃，会话在进程退出前 flush。
 
 ## 相关文档
 

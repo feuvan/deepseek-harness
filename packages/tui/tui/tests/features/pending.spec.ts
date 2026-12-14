@@ -15,6 +15,7 @@ function snapshot(overrides: Partial<FooterSnapshot> = {}): FooterSnapshot {
     effort: 'high',
     effortImplicit: false,
     reasoning: copy.reasoning.label('standard'),
+    cards: copy.cards.label('collapsed'),
     inputTokens: 0,
     outputTokens: 0,
     cacheRate: undefined,

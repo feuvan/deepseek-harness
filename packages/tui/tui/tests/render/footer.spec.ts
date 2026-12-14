@@ -15,6 +15,7 @@ function completeSnapshot(overrides: Partial<FooterSnapshot> = {}): FooterSnapsh
     effort: 'high',
     effortImplicit: false,
     reasoning: copy.reasoning.label('standard'),
+    cards: copy.cards.label('collapsed'),
     inputTokens: 1200,
     outputTokens: 345,
     cacheRate: 0.5,
@@ -40,15 +41,15 @@ function secondLine(snapshot: FooterSnapshot, width: number): string {
 
 describe('Footer', () => {
   it('renders the Session line and every status segment', () => {
-    const lines = footer(completeSnapshot()).render(120)
+    const lines = footer(completeSnapshot()).render(140)
     expect(lines).toHaveLength(2)
     expect(lines[0]).toBe('session Session title · /work/repo')
     expect(lines[1]).toBe(
-      ' deepseek/deepseek-chat · high · reasoning standard · ↑1200 ↓345 · cache 50% · ctx 25% · workspace-write · idle · 42s',
+      ' deepseek/deepseek-chat · high · reasoning standard · cards collapsed · ↑1200 ↓345 · cache 50% · ctx 25% · workspace-write · idle · 42s',
     )
   })
 
-  it('places the effort and reasoning labels directly after the model', () => {
+  it('places the effort, reasoning, and cards labels directly after the model', () => {
     const explicit = footer(completeSnapshot({
       model: 'alpha/m-1',
       effort: 'high',
@@ -57,7 +58,7 @@ describe('Footer', () => {
       permission: undefined,
       elapsedSeconds: undefined,
     })).render(120)
-    expect(explicit[1]).toBe(' alpha/m-1 · high · reasoning standard · ↑1200 ↓345 · idle')
+    expect(explicit[1]).toBe(' alpha/m-1 · high · reasoning standard · cards collapsed · ↑1200 ↓345 · idle')
 
     const effectiveDefault = footer(completeSnapshot({
       model: 'alpha/m-1',
@@ -68,7 +69,7 @@ describe('Footer', () => {
       permission: undefined,
       elapsedSeconds: undefined,
     })).render(120)
-    expect(effectiveDefault[1]).toBe(' alpha/m-1 · low · reasoning standard · ↑1200 ↓345 · idle')
+    expect(effectiveDefault[1]).toBe(' alpha/m-1 · low · reasoning standard · cards collapsed · ↑1200 ↓345 · idle')
   })
 
   it('renders the localized reasoning level', () => {
@@ -91,7 +92,7 @@ describe('Footer', () => {
       permission: undefined,
       elapsedSeconds: undefined,
     })).render(120)
-    expect(lines[1]).toBe(' deepseek/deepseek-chat · reasoning standard · ↑1200 ↓345 · idle')
+    expect(lines[1]).toBe(' deepseek/deepseek-chat · reasoning standard · cards collapsed · ↑1200 ↓345 · idle')
   })
 
   it('highlights an unanimated running status and dims the idle status', () => {
@@ -112,12 +113,12 @@ describe('Footer', () => {
   })
 
   it('rounds cache and context percentages', () => {
-    const lines = footer(completeSnapshot({ cacheRate: 0.555, contextPercent: 0.954 })).render(120)
+    const lines = footer(completeSnapshot({ cacheRate: 0.555, contextPercent: 0.954 })).render(160)
     expect(lines[1]).toContain('cache 56%')
     expect(lines[1]).toContain('ctx 95%')
   })
 
-  it('drops ambient segments in elapsed, cache, tokens, then context order', () => {
+  it('drops ambient segments in elapsed, cache, tokens, context, then cards order', () => {
     const snapshot = completeSnapshot({ status: copy.status.running, elapsedSeconds: 42 })
 
     const all = secondLine(snapshot, 300)
@@ -125,23 +126,34 @@ describe('Footer', () => {
     expect(droppedElapsed).not.toContain('42s')
     expect(droppedElapsed).toContain('cache 50%')
     expect(droppedElapsed).toContain('reasoning standard')
+    expect(droppedElapsed).toContain('cards collapsed')
     expect(droppedElapsed).toContain('running')
 
     const droppedCache = secondLine(snapshot, visibleWidth(droppedElapsed) - 1)
     expect(droppedCache).not.toContain('cache')
     expect(droppedCache).toContain('↑1200 ↓345')
     expect(droppedCache).toContain('ctx 25%')
+    expect(droppedCache).toContain('cards collapsed')
     expect(droppedCache).toContain('running')
 
     const droppedTokens = secondLine(snapshot, visibleWidth(droppedCache) - 1)
     expect(droppedTokens).not.toContain('↑1200')
     expect(droppedTokens).toContain('ctx 25%')
+    expect(droppedTokens).toContain('cards collapsed')
 
     const droppedContext = secondLine(snapshot, visibleWidth(droppedTokens) - 1)
     expect(droppedContext).not.toContain('ctx')
+    expect(droppedContext).toContain('cards collapsed')
     expect(droppedContext).toContain('running')
     expect(droppedContext).toContain('reasoning standard')
     expect(visibleWidth(droppedContext)).toBeLessThanOrEqual(visibleWidth(droppedTokens) - 1)
+
+    const droppedCards = secondLine(snapshot, visibleWidth(droppedContext) - 1)
+    expect(droppedCards).not.toContain('cards')
+    expect(droppedCards).toContain('running')
+    expect(droppedCards).toContain('reasoning standard')
+    expect(droppedCards).toContain('workspace-write')
+    expect(visibleWidth(droppedCards)).toBeLessThanOrEqual(visibleWidth(droppedContext) - 1)
   })
 
   it('keeps the required segments when evicting a running turn', () => {
@@ -183,9 +195,9 @@ describe('Footer', () => {
   it('reads a fresh snapshot on every render', () => {
     let state = completeSnapshot({ status: copy.status.idle, elapsedSeconds: undefined })
     const component = new Footer(createPalette(false), () => state)
-    expect(component.render(120)[1]).toContain('idle')
+    expect(component.render(160)[1]).toContain('idle')
     state = completeSnapshot({ status: copy.status.running, elapsedSeconds: 7 })
-    const lines = component.render(120)
+    const lines = component.render(160)
     expect(lines[1]).toContain('running')
     expect(lines[1]).toContain('7s')
   })

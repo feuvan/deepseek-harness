@@ -65,6 +65,7 @@ function snapshot(overrides: Partial<FooterSnapshot> = {}): FooterSnapshot {
     effort: 'high',
     effortImplicit: false,
     reasoning: copy.reasoning.label('standard'),
+    cards: copy.cards.label('collapsed'),
     inputTokens: 0,
     outputTokens: 0,
     cacheRate: undefined,
@@ -115,7 +116,7 @@ describe('copy dictionaries', () => {
     expect(copy.cards.levels.collapsed).toBe('collapsed')
     expect(copy.cards.levels.expanded).toBe('expanded')
     expect(copy.cards.levels.hidden).toBe('hidden')
-    expect(copy.cards.changed('expanded')).toBe('Tool cards: expanded')
+    expect(copy.cards.label('expanded')).toBe('cards expanded')
     expect(copy.cards.available('collapsed, expanded, hidden'))
       .toBe('Available card modes: collapsed, expanded, hidden')
     expect(copy.commands.cards).toBe('Cycle or set the tool-card visibility')
@@ -125,7 +126,7 @@ describe('copy dictionaries', () => {
     expect(copy.cards.levels.collapsed).toBe('折叠')
     expect(copy.cards.levels.expanded).toBe('展开')
     expect(copy.cards.levels.hidden).toBe('隐藏')
-    expect(copy.cards.changed('展开')).toBe('工具卡：展开')
+    expect(copy.cards.label('展开')).toBe('工具卡 展开')
     expect(copy.cards.available('折叠, 展开, 隐藏')).toBe('可用工具卡模式：折叠, 展开, 隐藏')
     expect(copy.commands.cards).toBe('循环或设置工具卡可见性')
     expect(copy.statusPanel.cards).toBe('工具卡')
@@ -290,7 +291,6 @@ describe('copy dictionaries', () => {
     expect(copy.moreRows(3)).toBe('3 more rows')
     expect(copy.reasoning.title).toBe('Reasoning visibility')
     expect(copy.reasoning.label('detailed')).toBe('reasoning detailed')
-    expect(copy.reasoning.changed('compact')).toBe('Reasoning visibility: compact')
     expect(copy.reasoning.available('compact, standard')).toBe('Available visibility levels: compact, standard')
     expect(copy.completion.title).toBe('Completions')
     expect(copy.completion.hint).toContain('Tab insert')
@@ -313,6 +313,9 @@ describe('copy dictionaries', () => {
     expect(copy.notice.hiddenLines(2)).toBe('… 2 more lines')
     expect(copy.mention.tooMany(4)).toBe('Only 4 images can be attached to one message.')
     expect(copy.model.effort('high')).toBe('Reasoning effort: high')
+    expect(copy.btw.calledTools(1, 'read')).toBe('Called 1 tool (read)')
+    expect(copy.btw.calledTools(2, 'read, grep')).toBe('Called 2 tools (read, grep)')
+    expect(copy.exit.resumeHint).toBe('Resume this session with:')
   })
 })
 

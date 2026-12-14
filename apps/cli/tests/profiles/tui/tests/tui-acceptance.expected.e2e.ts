@@ -177,12 +177,17 @@ describe('dsh --profile tui under a PTY', () => {
     await waitForText(child, '!>')
     child.write('echo acceptance-bash-ok\r')
     await waitForText(child, 'acceptance-bash-ok')
+    child.write('/btw\r')
+    await waitForText(child, 'Usage: /btw <question>')
     child.write('/exit')
     child.write('\r')
     const exit = await withDeadline(child.exited, HANDSHAKE_TIMEOUT_MS, 'dsh tui /exit')
     expect(exit.code).toBe(0)
-    // The renderer leaves the alternate screen before the process exits.
+    // The renderer leaves the alternate screen before the process exits and prints the resume command.
     await child.settle()
     expect(child.screen().buffer).toBe('normal')
+    const finalScreen = child.screen().lines.join('\n')
+    expect(finalScreen).toContain('Resume this session with:')
+    expect(finalScreen).toMatch(/dsh tui --resume session-/u)
   }, PROCESS_TIMEOUT_MS + 30_000)
 })

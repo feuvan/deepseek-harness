@@ -26,6 +26,7 @@ interface ComposerHarness {
   readonly permissionArgs: (string | undefined)[]
   readonly queueArgs: (string | undefined)[]
   readonly steerArgs: (string | undefined)[]
+  readonly btwArgs: (string | undefined)[]
   readonly presetArgs: (string | undefined)[]
   readonly resumeArgs: (string | undefined)[]
   readonly cardArgs: (string | undefined)[]
@@ -63,6 +64,7 @@ async function composerHarness(options: {
   const permissionArgs: (string | undefined)[] = []
   const queueArgs: (string | undefined)[] = []
   const steerArgs: (string | undefined)[] = []
+  const btwArgs: (string | undefined)[] = []
   const presetArgs: (string | undefined)[] = []
   const resumeArgs: (string | undefined)[] = []
   const cardArgs: (string | undefined)[] = []
@@ -82,6 +84,7 @@ async function composerHarness(options: {
     permission: (argument) => { local.push('permission'); permissionArgs.push(argument) },
     queue: (argument) => { local.push('queue'); queueArgs.push(argument) },
     steer: (argument) => { local.push('steer'); steerArgs.push(argument) },
+    btw: (argument) => { local.push('btw'); btwArgs.push(argument) },
     config: () => { local.push('config'); configures.push('config') },
     login: record('login'),
     account: record('account'),
@@ -111,6 +114,7 @@ async function composerHarness(options: {
     permissionArgs,
     queueArgs,
     steerArgs,
+    btwArgs,
     presetArgs,
     resumeArgs,
     cardArgs,
@@ -134,6 +138,7 @@ describe('Composer.submit', () => {
     ['permission', 'permission'],
     ['queue', 'queue'],
     ['steer', 'steer'],
+    ['btw', 'btw'],
     ['config', 'config'],
     ['preset', 'preset'],
     ['sessions', 'sessions'],
@@ -156,6 +161,20 @@ describe('Composer.submit', () => {
 
     expect(harness.local).toEqual(['resume'])
     expect(harness.resumeArgs).toEqual(['session-other'])
+  })
+
+  it('dispatches /btw with a side question or bare reopen', async () => {
+    const harness = await composerHarness()
+
+    harness.composer.submit('/btw what does parseCmdline do?')
+    harness.composer.submit('/btw')
+
+    expect(harness.local).toEqual(['btw', 'btw'])
+    expect(harness.btwArgs).toEqual(['what does parseCmdline do?', undefined])
+    expect(harness.composer.slashCommands()).toContainEqual(expect.objectContaining({
+      name: 'btw',
+      argumentHint: '<question>',
+    }))
   })
 
   it('runs a local control with trailing arguments and tabs', async () => {
@@ -400,7 +419,7 @@ describe('Composer.slashCommands', () => {
     const listed = harness.composer.slashCommands()
 
     expect(listed.map(command => command.name)).toEqual([
-      'help', 'status', 'model', 'clear', 'reasoning', 'cards', 'redraw', 'effort', 'permission', 'queue', 'steer', 'config', 'login', 'account', 'update', 'plugin', 'preset', 'sessions', 'resume', 'terminal', 'exit', 'quit',
+      'help', 'status', 'model', 'clear', 'reasoning', 'cards', 'redraw', 'effort', 'permission', 'queue', 'steer', 'btw', 'config', 'login', 'account', 'update', 'plugin', 'preset', 'sessions', 'resume', 'terminal', 'exit', 'quit',
     ])
     expect(listed.every(command => command.description !== undefined && command.description.length > 0)).toBe(true)
   })
@@ -481,7 +500,8 @@ describe('Composer.statusLines', () => {
       local: {
         help: () => {}, status: () => {}, model: () => {}, clear: () => {},
         reasoning: () => {}, cards: () => {}, redraw: () => {}, effort: () => {}, permission: () => {},
-        queue: () => {}, steer: () => {}, config: () => {}, login: () => {}, account: () => {}, update: () => {}, plugin: () => {},
+        queue: () => {}, steer: () => {}, btw: () => {}, config: () => {},
+        login: () => {}, account: () => {}, update: () => {}, plugin: () => {},
         preset: () => {}, sessions: () => {}, resume: () => {}, terminal: () => {}, exit: () => {},
       },
       notice: () => {},
@@ -621,13 +641,13 @@ describe('Composer command arguments', () => {
     ])
   })
 
-  it('lists the Shift+Tab permission and Ctrl+E effort keys in the help body', async () => {
+  it('lists the Shift+Tab permission and Ctrl+T effort keys in the help body', async () => {
     const harness = await composerHarness()
 
     const lines = harness.composer.helpLines()
 
     expect(lines).toContain('  Shift+Tab          cycle permission mode')
-    expect(lines).toContain('  Ctrl+E             cycle reasoning effort')
+    expect(lines).toContain('  Ctrl+T             cycle reasoning effort')
     expect(lines).toContain('  /effort             Show or set the reasoning effort')
     expect(lines).toContain('  /permission         Show or switch the permission preset')
     expect(lines).toContain('  /config             Show and change the configuration')
@@ -780,7 +800,8 @@ describe('Composer.statusLines provider fallback', () => {
       local: {
         help: () => {}, status: () => {}, model: () => {}, clear: () => {},
         reasoning: () => {}, cards: () => {}, redraw: () => {}, effort: () => {}, permission: () => {},
-        queue: () => {}, steer: () => {}, config: () => {}, login: () => {}, account: () => {}, update: () => {}, plugin: () => {},
+        queue: () => {}, steer: () => {}, btw: () => {}, config: () => {},
+        login: () => {}, account: () => {}, update: () => {}, plugin: () => {},
         preset: () => {}, sessions: () => {}, resume: () => {}, terminal: () => {}, exit: () => {},
       },
       notice: () => {},

@@ -23,6 +23,8 @@ export interface FooterSnapshot {
   readonly effortImplicit: boolean
   /** Localized label of the active reasoning-visibility level. */
   readonly reasoning: string
+  /** Localized label of the active tool-card visibility mode. */
+  readonly cards: string
   /** Uncached plus cached input tokens billed so far. */
   readonly inputTokens: number
   /** Output tokens produced so far. */
@@ -81,6 +83,7 @@ export class Footer implements Component {
     const segments = [segment('model', palette.accent(displayText(state.model)))]
     if (state.effort !== undefined) segments.push(segment('effort', palette.dim(displayText(state.effort))))
     segments.push(segment('reasoning', palette.dim(displayText(state.reasoning))))
+    segments.push(segment('cards', palette.dim(displayText(state.cards))))
     segments.push(segment('tokens', palette.dim(`↑${String(state.inputTokens)} ↓${String(state.outputTokens)}`)))
     if (state.cacheRate !== undefined) segments.push(segment('cache', palette.dim(`cache ${String(Math.round(state.cacheRate * 100))}%`)))
     if (state.contextPercent !== undefined) segments.push(segment('ctx', palette.dim(`ctx ${String(Math.round(state.contextPercent * 100))}%`)))
@@ -95,7 +98,7 @@ export class Footer implements Component {
     // Ambient segments leave in this order; the model, effort, permission, and
     // status segments survive every width short of the final truncation.
     let active = segments
-    for (const key of ['elapsed', 'cache', 'tokens', 'ctx']) {
+    for (const key of ['elapsed', 'cache', 'tokens', 'ctx', 'cards']) {
       if (visibleWidth(join(active)) <= width) break
       active = active.filter(item => item.key !== key)
     }

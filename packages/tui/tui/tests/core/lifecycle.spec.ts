@@ -1547,7 +1547,8 @@ describe('TerminalApp input handling', () => {
     expect(transcript.reasoningLevel()).toBe('detailed')
     expect(harness.transcriptText()).toContain('thought six')
     expect(footerText(harness.app)).toContain(copy.reasoning.label(copy.reasoning.levels.detailed))
-    expect(harness.transcriptText()).toContain(copy.reasoning.changed(copy.reasoning.levels.detailed))
+    expect(harness.transcriptText()).not.toContain('Reasoning visibility:')
+    expect(harness.terminal.renderNow).toHaveBeenCalledWith(true)
 
     harness.terminal.headless.press('\x12')
     expect(transcript.reasoningLevel()).toBe('verbose')
@@ -1564,12 +1565,14 @@ describe('TerminalApp input handling', () => {
     expect(transcript.cardsMode()).toBe('expanded')
     harness.terminal.headless.press('\u001b[111;5:3u')
     expect(transcript.cardsMode()).toBe('expanded')
-    expect(harness.transcriptText()).toContain(copy.cards.changed(copy.cards.levels.expanded))
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.expanded))
+    expect(harness.transcriptText()).not.toContain('Tool cards:')
     harness.terminal.headless.press('\x0f')
     expect(transcript.cardsMode()).toBe('hidden')
-    expect(harness.transcriptText()).toContain(copy.cards.changed(copy.cards.levels.hidden))
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.hidden))
     expect(harness.transcriptText()).not.toContain('Tool / echo')
 
+    harness.terminal.renderNow.mockClear()
     harness.terminal.headless.press('\x0c')
     expect(harness.terminal.renderNow).toHaveBeenCalledWith(true)
   })
@@ -1775,6 +1778,47 @@ describe('TerminalApp exit', () => {
 
     expect(harness.exit.codes).toEqual([0])
     expect(harness.terminal.stop).toHaveBeenCalled()
+  })
+
+  it('prints the resume command to the restored terminal on exit and skips subagent Sessions', async () => {
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+
+    await submitLine(harness, '/exit')
+    await harness.awaitExit()
+
+    const lines = (await screenLines(harness.terminal.headless)).join('\n')
+    expect(lines).toContain(copy.exit.resumeHint)
+    expect(lines).toContain('dsh tui --resume session-test')
+
+    const subagent = await lifecycleHarness({ sessionOrigin: 'subagent' })
+    subagent.start()
+    await subagent.awaitStarted()
+
+    await submitLine(subagent, '/exit')
+    await subagent.awaitExit()
+
+    const subagentLines = (await screenLines(subagent.terminal.headless)).join('\n')
+    expect(subagentLines).not.toContain(copy.exit.resumeHint)
+  })
+
+  it('completes exit even when writing the post-stop resume banner throws', async () => {
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+    const realStop = harness.terminal.session.stop.bind(harness.terminal.session)
+    harness.terminal.stop.mockImplementationOnce(() => {
+      realStop()
+      vi.spyOn(harness.terminal.session.terminal, 'write').mockImplementationOnce(() => {
+        throw new Error('broken pipe')
+      })
+    })
+
+    await submitLine(harness, '/exit')
+    await harness.awaitExit()
+
+    expect(harness.exit.codes).toEqual([0])
   })
 })
 
@@ -2029,7 +2073,7 @@ function effortsLlm(options: {
  */
 function pressEffortCycle(harness: LifecycleHarness): void {
   Reflect.set(harness.app, 'catalog', undefined)
-  harness.terminal.headless.press('\x05')
+  harness.terminal.headless.press('\x14')
 }
 
 describe('TerminalApp permission cycling', () => {
@@ -2075,7 +2119,7 @@ describe('TerminalApp permission cycling', () => {
 })
 
 describe('TerminalApp reasoning effort cycling', () => {
-  it('cycles the advertised efforts from Ctrl+E and reports each level', async () => {
+  it('cycles the advertised efforts from Ctrl+T and reports each level', async () => {
     const harness = await lifecycleHarness({
       agentOptions: { provider: 'alpha', model: 'm-1' },
       llm: effortsLlm(),
@@ -2101,10 +2145,29 @@ describe('TerminalApp reasoning effort cycling', () => {
     harness.start()
     await harness.awaitStarted()
 
-    harness.terminal.headless.press('\x05')
+    harness.terminal.headless.press('\x14')
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.model.effort('high')) })
-    harness.terminal.headless.press('\x05')
+    harness.terminal.headless.press('\x14')
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.model.effort('low')) })
+  })
+
+  it('leaves Ctrl+E with the composer editor for jumping to line end', async () => {
+    const harness = await lifecycleHarness({
+      agentOptions: { provider: 'alpha', model: 'm-1' },
+      llm: effortsLlm(),
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    for (const character of 'ab') harness.terminal.headless.press(character)
+    harness.terminal.headless.press('\x01')
+    harness.terminal.headless.press('0')
+    harness.terminal.headless.press('\x05')
+    harness.terminal.headless.press('9')
+
+    const editor = privateValue(harness.app, 'editor') as { getText(): string }
+    expect(editor.getText()).toBe('0ab9')
+    expect(harness.transcriptText()).not.toContain(copy.model.effort('low'))
   })
 
   it('reports a model that advertises no effort', async () => {
@@ -2112,7 +2175,7 @@ describe('TerminalApp reasoning effort cycling', () => {
     harness.start()
     await harness.awaitStarted()
 
-    harness.terminal.headless.press('\x05')
+    harness.terminal.headless.press('\x14')
 
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.model.noEffort) })
   })
@@ -2122,8 +2185,8 @@ describe('TerminalApp reasoning effort cycling', () => {
     harness.start()
     await harness.awaitStarted()
 
-    harness.terminal.headless.press('\x05')
-    harness.terminal.headless.press('\x05')
+    harness.terminal.headless.press('\x14')
+    harness.terminal.headless.press('\x14')
 
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.model.noEffort) })
   })
@@ -2195,9 +2258,9 @@ describe('TerminalApp reasoning effort cycling', () => {
     harness.start()
     await harness.awaitStarted()
 
-    harness.terminal.headless.press('\x05')
+    harness.terminal.headless.press('\x14')
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.model.effort('low')) })
-    harness.terminal.headless.press('\x05')
+    harness.terminal.headless.press('\x14')
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.model.effort('low')) })
 
     expect(enumerations).toBe(1)
@@ -2692,7 +2755,7 @@ describe('TerminalApp effort command', () => {
 })
 
 describe('TerminalApp effort seeding and status', () => {
-  it('seeds the Ctrl+E cycle at the advertised default effort', async () => {
+  it('seeds the Ctrl+T cycle at the advertised default effort', async () => {
     const harness = await lifecycleHarness({
       agentOptions: { provider: 'alpha', model: 'm-1' },
       llm: effortsLlm({
@@ -2889,8 +2952,13 @@ describe('TerminalApp permission command', () => {
         { value: 'read-only', name: 'Read Only' },
         { value: 'workspace-write', name: 'Workspace Write', description: 'writes inside the workspace' },
         { value: 'full', name: 'Full Access', description: 'writes anywhere' },
+        { value: 'auto', name: 'Auto Review', description: 'per-call review' },
       ],
-      defaultOptions: [],
+      defaultOptions: [
+        { value: 'read-only', name: 'Read Only' },
+        { value: 'workspace-write', name: 'Workspace Write', description: 'writes inside the workspace' },
+        { value: 'full', name: 'Full Access', description: 'writes anywhere' },
+      ],
       defaultPreset: 'workspace-write',
     }),
   }
@@ -3043,7 +3111,88 @@ describe('TerminalApp permission command', () => {
       },
       { value: 'workspace-write', label: 'Workspace Write', description: 'writes inside the workspace' },
       { value: 'full', label: 'Full Access', description: 'writes anywhere' },
+      { value: 'auto', label: 'Auto Review', description: 'per-call review' },
     ])
+  })
+
+  it('persists eligible /permission selections to profile settings and skips session-only presets', async () => {
+    const update = vi.fn(async () => {})
+    const harness = await lifecycleHarness({
+      descriptors: [{ name: 'permission', description: 'Set the permission preset', input: { hint: '<preset>' } }],
+      services: { permissionPresets: PRESETS, settings: { update } },
+      execute: async line => line.endsWith('bogus')
+        ? { commandId: CommandId('command-err'), result: { kind: 'error', text: 'unknown preset "bogus"' } }
+        : { commandId: CommandId('command-ok'), result: { kind: 'success' } },
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    await submitLine(harness, '/permission full')
+    await vi.waitFor(() => {
+      expect(update).toHaveBeenCalledWith('permission', { defaultPreset: 'full' })
+    })
+
+    update.mockClear()
+    await submitLine(harness, '/permission auto')
+    await vi.waitFor(() => { expect(harness.commands.executed).toContain('/permission auto') })
+    expect(update).not.toHaveBeenCalled()
+
+    await submitLine(harness, '/permission bogus')
+    await vi.waitFor(() => { expect(harness.commands.executed).toContain('/permission bogus') })
+    expect(update).not.toHaveBeenCalled()
+
+    await submitLine(harness, '/permission')
+    await waitForDock(harness, copy.prompt.permissionTitle)
+    harness.terminal.headless.press('\r')
+    await vi.waitFor(() => {
+      expect(update).toHaveBeenCalledWith('permission', { defaultPreset: 'read-only' })
+    })
+  })
+
+  it('keeps Shift+Tab permission cycling scoped to the current session without persisting settings', async () => {
+    const set = vi.fn()
+    const update = vi.fn(async () => {})
+    const harness = await lifecycleHarness({
+      services: {
+        permissionPresets: { ...PRESETS, set },
+        settings: { update },
+      },
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    harness.terminal.headless.press('\x1b[Z')
+
+    await vi.waitFor(() => { expect(set).toHaveBeenCalledWith(harness.agent.agent.session, 'read-only') })
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an Error', new Error('disk full'), 'disk full'],
+    ['a non-Error', 'read-only patch', 'read-only patch'],
+  ])('reports a profile settings failure thrown as %s after /permission switches the session', async (_label, failure, message) => {
+    const update = vi.fn(async () => { throw failure })
+    const harness = await lifecycleHarness({
+      descriptors: [{ name: 'permission', description: 'Set the permission preset', input: { hint: '<preset>' } }],
+      services: { permissionPresets: PRESETS, settings: { update } },
+      execute: async () => ({ commandId: CommandId('command-1'), result: { kind: 'success' } }),
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    await submitLine(harness, '/permission read-only')
+
+    await vi.waitFor(() => {
+      expect(harness.transcriptText()).toContain(copy.config.writeFailed(message))
+    })
+  })
+
+  it('ignores permission switch before the agent is bound', async () => {
+    const harness = await lifecycleHarness(permissionOptions())
+    const switchPermission = privateMember(harness.app, 'switchPermission') as (preset: string) => Promise<unknown>
+
+    await expect(switchPermission.call(harness.app, 'read-only')).resolves.toEqual({ failed: true })
+    expect(harness.commands.executed).toEqual([])
   })
 
   it('lists a catalog preset without a description', async () => {
@@ -3524,6 +3673,10 @@ const CONFIG_PRESETS = {
       { value: 'read-only', name: 'Read Only' },
       { value: 'workspace-write', name: 'Workspace Write', description: 'writes inside the workspace' },
     ],
+    defaultOptions: [
+      { value: 'read-only', name: 'Read Only' },
+      { value: 'workspace-write', name: 'Workspace Write', description: 'writes inside the workspace' },
+    ],
   }),
 }
 
@@ -3556,7 +3709,7 @@ describe('TerminalApp /config dock', () => {
   it('switches tabs and scrolls rows from the dock keys', async () => {
     const options = Array.from({ length: 12 }, (_, index) => ({ value: `preset-${String(index)}`, name: `Preset ${String(index)}` }))
     const harness = await lifecycleHarness({
-      services: { permissionPresets: { catalog: () => ({ options }) } },
+      services: { permissionPresets: { catalog: () => ({ options, defaultOptions: options }) } },
     })
     harness.start()
     await harness.awaitStarted()
@@ -3603,10 +3756,16 @@ describe('TerminalApp /config dock', () => {
     const transcript = privateValue(harness.app, 'transcript') as TerminalTranscript
     expect(transcript.cardsMode()).toBe('expanded')
     await vi.waitFor(() => {
-      expect(harness.transcriptText()).toContain(copy.cards.changed(copy.cards.levels.expanded))
+      expect(dockText(harness.app)).toContain(copy.cards.levels.expanded)
     })
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.expanded))
+    expect(harness.transcriptText()).toBe('')
     await pressConfigRow(harness, panel, 'display', 'display.reasoning')
-    expect(privateValue(harness.app, 'transcript')).toBeDefined()
+    expect(transcript.reasoningLevel()).toBe('detailed')
+    await vi.waitFor(() => {
+      expect(dockText(harness.app)).toContain(copy.reasoning.levels.detailed)
+    })
+    expect(footerText(harness.app)).toContain(copy.reasoning.label(copy.reasoning.levels.detailed))
 
     await pressConfigRow(harness, panel, 'model', 'model.change')
     await waitForDock(harness, copy.model.title)
@@ -3639,6 +3798,34 @@ describe('TerminalApp /config dock', () => {
     expect(bottomOf(harness.app).active).toBe(false)
     expect(configPanelOf(harness.app)).toBeUndefined()
     expect(harness.exit.codes).toEqual([])
+  })
+
+  it('persists permission selection from /config and refreshes the current marker in place', async () => {
+    const update = vi.fn(async () => {})
+    let currentValue = 'workspace-write'
+    const harness = await lifecycleHarness({
+      services: { permissionPresets: CONFIG_PRESETS, settings: { update } },
+      values: { get permissions() { return { currentValue } } },
+      execute: async (line) => {
+        currentValue = line.replace('/permission ', '')
+        return { commandId: CommandId('command-1'), result: { kind: 'success' } }
+      },
+    })
+    harness.start()
+    await harness.awaitStarted()
+    await submitLine(harness, '/config')
+    await waitForDock(harness, copy.config.modelSection)
+    const panel = configPanelOf(harness.app)
+    if (panel === undefined) throw new Error('configuration panel was not presented')
+
+    await pressConfigRow(harness, panel, 'permissions', 'permission.read-only')
+
+    await vi.waitFor(() => {
+      expect(update).toHaveBeenCalledWith('permission', { defaultPreset: 'read-only' })
+      expect(dockText(harness.app)).toContain('Read Only')
+    })
+    const readOnlyLine = dockText(harness.app).split('\n').find(line => line.includes('Read Only')) ?? ''
+    expect(readOnlyLine).toContain(`(profile · ${copy.prompt.permissionCurrent})`)
   })
 
   it('reports the configuration panel without a live selection', async () => {
@@ -4443,8 +4630,9 @@ describe('TerminalApp reasoning visibility', () => {
 
     await submitLine(harness, '/reasoning detailed')
     await vi.waitFor(() => { expect(transcript.reasoningLevel()).toBe('detailed') })
-    expect(harness.transcriptText()).toContain(copy.reasoning.changed(copy.reasoning.levels.detailed))
+    expect(harness.transcriptText()).toBe('')
     expect(footerText(harness.app)).toContain(copy.reasoning.label(copy.reasoning.levels.detailed))
+    expect(harness.terminal.renderNow).toHaveBeenCalledWith(true)
 
     await submitLine(harness, '/reasoning')
     await vi.waitFor(() => { expect(transcript.reasoningLevel()).toBe('verbose') })
@@ -4460,7 +4648,7 @@ describe('TerminalApp reasoning visibility', () => {
     await submitLine(harness, '/reasoning 详细')
 
     await vi.waitFor(() => { expect(transcript.reasoningLevel()).toBe('detailed') })
-    expect(harness.transcriptText()).toContain(copy.reasoning.changed(copy.reasoning.levels.detailed))
+    expect(harness.transcriptText()).toBe('')
     expect(footerText(harness.app)).toContain(copy.reasoning.label(copy.reasoning.levels.detailed))
   })
 
@@ -4493,6 +4681,7 @@ describe('TerminalApp reasoning visibility', () => {
     const panel = await dockPanel(harness)
 
     expect(panel.render(100).join('\n')).toContain(copy.reasoning.levels.standard)
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.collapsed))
   })
 
   it('shows the reasoning level in the status panel', async () => {
@@ -4634,7 +4823,7 @@ describe('TerminalApp dock single-step regressions', () => {
   it('moves the configuration cursor one row per Down and switches one tab per Tab', async () => {
     const options = Array.from({ length: 12 }, (_, index) => ({ value: `preset-${String(index)}`, name: `Preset ${String(index)}` }))
     const harness = await lifecycleHarness({
-      services: { permissionPresets: { catalog: () => ({ options }) } },
+      services: { permissionPresets: { catalog: () => ({ options, defaultOptions: options }) } },
     })
     harness.start()
     await harness.awaitStarted()
@@ -4663,7 +4852,7 @@ describe('TerminalApp dock single-step regressions', () => {
   it('ignores Kitty key-release reports so one physical key moves one step', async () => {
     const options = Array.from({ length: 12 }, (_, index) => ({ value: `preset-${String(index)}`, name: `Preset ${String(index)}` }))
     const harness = await lifecycleHarness({
-      services: { permissionPresets: { catalog: () => ({ options }) } },
+      services: { permissionPresets: { catalog: () => ({ options, defaultOptions: options }) } },
     })
     harness.start()
     await harness.awaitStarted()
@@ -5348,7 +5537,7 @@ describe('TerminalApp /preset', () => {
 })
 
 describe('TerminalApp card modes', () => {
-  it('cycles the tool-card mode through the command with a notice each time', async () => {
+  it('cycles the tool-card mode through the command and updates the footer without notices', async () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
@@ -5357,15 +5546,17 @@ describe('TerminalApp card modes', () => {
     expect(transcript.cardsMode()).toBe('collapsed')
     await submitLine(harness, '/cards')
     await vi.waitFor(() => { expect(transcript.cardsMode()).toBe('expanded') })
-    expect(harness.transcriptText()).toContain(copy.cards.changed(copy.cards.levels.expanded))
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.expanded))
+    expect(harness.terminal.renderNow).toHaveBeenCalledWith(true)
 
     await submitLine(harness, '/cards')
     await vi.waitFor(() => { expect(transcript.cardsMode()).toBe('hidden') })
-    expect(harness.transcriptText()).toContain(copy.cards.changed(copy.cards.levels.hidden))
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.hidden))
 
     await submitLine(harness, '/cards')
     await vi.waitFor(() => { expect(transcript.cardsMode()).toBe('collapsed') })
-    expect(harness.transcriptText()).toContain(copy.cards.changed(copy.cards.levels.collapsed))
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.collapsed))
+    expect(harness.transcriptText()).toBe('')
   })
 
   it('sets explicit mode ids and localized mode names', async () => {
@@ -5376,7 +5567,8 @@ describe('TerminalApp card modes', () => {
 
     submitCommand(harness, '/cards hidden')
     await vi.waitFor(() => { expect(transcript.cardsMode()).toBe('hidden') })
-    expect(harness.transcriptText()).toContain(copy.cards.changed(copy.cards.levels.hidden))
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.hidden))
+    expect(harness.transcriptText()).toBe('')
 
     submitCommand(harness, '/cards  EXPANDED ')
     await vi.waitFor(() => { expect(transcript.cardsMode()).toBe('expanded') })
@@ -5395,7 +5587,8 @@ describe('TerminalApp card modes', () => {
     submitCommand(harness, '/cards 隐藏')
 
     await vi.waitFor(() => { expect(transcript.cardsMode()).toBe('hidden') })
-    expect(harness.transcriptText()).toContain(chinese.cards.changed(chinese.cards.levels.hidden))
+    expect(footerText(harness.app)).toContain(chinese.cards.label(chinese.cards.levels.hidden))
+    expect(harness.transcriptText()).toBe('')
   })
 
   it('reports the available modes for an unknown argument without changing the mode', async () => {
@@ -5460,9 +5653,8 @@ describe('TerminalApp card modes', () => {
     harness.terminal.headless.press('\r')
 
     await vi.waitFor(() => { expect(transcript.cardsMode()).toBe('expanded') })
-    await vi.waitFor(() => {
-      expect(harness.transcriptText()).toContain(copy.cards.changed(copy.cards.levels.expanded))
-    })
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.expanded))
+    expect(harness.transcriptText()).toBe('')
     expect(editorOf(harness.app).getText()).toBe('')
   })
 })
@@ -6815,10 +7007,71 @@ describe('TerminalApp inline dock reanchor', () => {
     vi.restoreAllMocks()
   })
 
-  it('ignores reanchoring before startup', async () => {
+  it('reanchors and forces a full repaint when reasoning or tool-card visibility shrinks in inline mode', async () => {
+    const harness = await lifecycleHarness({ screen: 'inline' })
+    harness.start()
+    await harness.awaitStarted()
+    harness.ctx.emit('session/event', harness.session, userMessage(0, 'prompt'))
+    harness.ctx.emit('agent/assistant-stream', {
+      agent: harness.agent.agent,
+      frame: { type: 'start', attemptId: LlmAttemptId('inline-reasoning'), revision: 1, turn: 1, step: 1 },
+    })
+    harness.ctx.emit('agent/assistant-stream', {
+      agent: harness.agent.agent,
+      frame: {
+        type: 'chunk',
+        attemptId: LlmAttemptId('inline-reasoning'),
+        revision: 1,
+        index: 0,
+        time: 0,
+        chunk: { type: 'reasoning-delta', index: 0, text: 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6' },
+      },
+    })
+    harness.ctx.emit('session/event', harness.session, toolCall(1, 1, 1, 'call-inline', 'echo', '{"a":1}'))
+    const anchor = privateValue(harness.app, 'inlineAnchor') as { reanchor(): void }
+    const reanchor = vi.spyOn(anchor, 'reanchor')
+    const render = vi.spyOn(harness.terminal.session.tui, 'renderNow')
+
+    submitCommand(harness, '/reasoning verbose')
+    await waitForScreen(harness.terminal.headless, 'line 6')
+    reanchor.mockClear()
+    render.mockClear()
+
+    // Shrinking reasoning verbose -> compact must reanchor BottomAnchor and force renderNow(true).
+    harness.terminal.headless.press('\x12')
+    expect(reanchor).toHaveBeenCalledOnce()
+    expect(render).toHaveBeenCalledWith(true)
+    await vi.waitFor(async () => {
+      const text = (await screenLines(harness.terminal.headless)).join('\n')
+      expect(text).toContain('line 1')
+      expect(text).not.toContain('line 6')
+      expect(text).not.toContain('Reasoning visibility:')
+    })
+
+    // Expanding then hiding tool cards must remain independent of reasoning and force renderNow(true).
+    harness.terminal.headless.press('\x0f')
+    await waitForScreen(harness.terminal.headless, 'Tool / echo')
+    reanchor.mockClear()
+    render.mockClear()
+
+    harness.terminal.headless.press('\x0f')
+    expect(reanchor).toHaveBeenCalledOnce()
+    expect(render).toHaveBeenCalledWith(true)
+    await vi.waitFor(async () => {
+      const text = (await screenLines(harness.terminal.headless)).join('\n')
+      expect(text).not.toContain('Tool / echo')
+      expect(text).toContain('line 1')
+      expect(text).not.toContain('Tool cards:')
+    })
+    vi.restoreAllMocks()
+  })
+
+  it('ignores reanchoring and transcript redraw before startup', async () => {
     const harness = await lifecycleHarness({ screen: 'inline' })
     const reanchor = privateValue(harness.app, 'reanchorInline') as () => void
+    const redraw = privateValue(harness.app, 'redrawTranscript') as () => void
 
     expect(() => { reanchor.call(harness.app) }).not.toThrow()
+    expect(() => { redraw.call(harness.app) }).not.toThrow()
   })
 })

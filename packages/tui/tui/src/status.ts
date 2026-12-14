@@ -33,6 +33,8 @@ export interface StatusDeps {
   readonly effort: () => { readonly level: string | undefined; readonly implicit: boolean }
   /** @returns the active reasoning-visibility level. */
   readonly reasoning: () => import('./reasoning.ts').ReasoningVisibility
+  /** @returns the active tool-card visibility mode. */
+  readonly cards: () => import('./cards.ts').CardMode
   /** @returns when the running turn started, or undefined while idle. */
   readonly turnStartedAt: () => number | undefined
   /** Ask for a frame after a projection change. */
@@ -78,6 +80,7 @@ export class StatusModel {
         effort: undefined,
         effortImplicit: false,
         reasoning: copy.reasoning.label(copy.reasoning.levels['standard']),
+        cards: copy.cards.label(copy.cards.levels['collapsed']),
         inputTokens: 0,
         outputTokens: 0,
         cacheRate: undefined,
@@ -119,6 +122,7 @@ export class StatusModel {
       effort: effort.level,
       effortImplicit: effort.implicit,
       reasoning: copy.reasoning.label(copy.reasoning.levels[this.deps.reasoning()]),
+      cards: copy.cards.label(copy.cards.levels[this.deps.cards()]),
       inputTokens,
       outputTokens: usage?.outputTokens ?? 0,
       cacheRate,

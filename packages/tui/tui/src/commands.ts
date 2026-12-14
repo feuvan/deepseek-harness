@@ -40,6 +40,8 @@ export interface LocalCommands {
   queue(argument: string | undefined): void | Promise<void>
   /** Steer one message into the running turn, or steer every queued message. */
   steer(argument: string | undefined): void | Promise<void>
+  /** Ask an ephemeral side question above the composer, or reopen the latest answer. */
+  btw(argument: string | undefined): void | Promise<void>
   /** Show the first-run model setup flow. */
   login(): void
   /** Show the DeepSeek account status and actions. */
@@ -127,6 +129,7 @@ export class Composer {
       permission: { description: copy.commands.permission, run: (argument) => { void deps.local.permission(argument) } },
       queue: { description: copy.commands.queue, run: (argument) => { void deps.local.queue(argument) } },
       steer: { description: copy.commands.steer, run: (argument) => { void deps.local.steer(argument) } },
+      btw: { description: copy.commands.btw, run: (argument) => { void deps.local.btw(argument) } },
       config: { description: copy.commands.config, run: () => { deps.local.config() } },
       login: { description: copy.commands.login, run: () => { deps.local.login() } },
       account: { description: copy.commands.account, run: () => { deps.local.account() } },
@@ -261,6 +264,8 @@ export class Composer {
         argument = { argumentHint: '<preset>', getArgumentCompletions: (prefix: string) => this.argumentChoices(() => Promise.resolve(permissions()), prefix) }
       } else if (name === 'resume') {
         argument = { argumentHint: '<id>' }
+      } else if (name === 'btw') {
+        argument = { argumentHint: '<question>' }
       }
       return { name, description: entry.description, ...argument }
     })

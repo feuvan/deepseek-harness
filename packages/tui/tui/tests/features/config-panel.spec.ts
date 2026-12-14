@@ -119,10 +119,18 @@ interface LoaderOptions {
   readonly permission?: string | undefined
   /** Display values; defaults to {@link DISPLAY}. */
   readonly display?: ConfigDisplayState
+  /** Current localized tool-card mode value. */
+  readonly cardsMode?: string | undefined
+  /** Current localized reasoning-visibility value. */
+  readonly reasoningLevel?: string | undefined
   /** Agent Teams selection; absent leaves the Team service uncomposed. */
   readonly teamMode?: ConfigTeamMode
   /** Permission catalog to provide; absent leaves the service unprovided. */
   readonly presets?: readonly ConfigPermissionOption[]
+  /** Subset of `presets` eligible as profile defaults; defaults to `presets`. */
+  readonly defaultPresets?: readonly ConfigPermissionOption[]
+  /** Whether profile settings persistence is composed. */
+  readonly persistPermissions?: boolean
   /** Action implementations to replace. */
   readonly actions?: Partial<ConfigPanelActions>
 }
@@ -145,13 +153,17 @@ async function loadRows(options: LoaderOptions = {}): Promise<LoadedRows> {
   const services: Record<string, unknown> = {}
   if (options.presets !== undefined) {
     const presets = [...options.presets]
-    services['permissionPresets'] = { catalog: () => ({ options: presets }) }
+    const defaultOptions = [...(options.defaultPresets ?? presets)]
+    services['permissionPresets'] = { catalog: () => ({ options: presets, defaultOptions }) }
   }
   const ctx = freshContext(services)
   const rows = loadConfigRows({
     model: options.model ?? MODEL,
     permission: options.permission,
     display: options.display ?? DISPLAY,
+    cardsMode: options.cardsMode,
+    reasoningLevel: options.reasoningLevel,
+    persistPermissions: options.persistPermissions,
     ...(options.teamMode === undefined ? {} : { teamMode: options.teamMode }),
     permissionPresets: ctx.get('permissionPresets'),
     actions: recorder.actions,
@@ -444,6 +456,8 @@ describe('loadConfigRows', () => {
     expect(findRow(first.rows, 'display.color').description).toBe(copy.config.descriptions.display.color)
     expect(findRow(first.rows, 'display.screen').description).toBe(copy.config.descriptions.display.screen)
     expect(findRow(first.rows, 'display.windowBlocks').description).toBe(copy.config.descriptions.display.windowBlocks)
+    expect(findRow(first.rows, 'display.cards').value).toBe('')
+    expect(findRow(first.rows, 'display.reasoning').value).toBe('')
     expect(findRow(first.rows, 'display.cards').description).toBe(copy.config.descriptions.cards)
     expect(findRow(first.rows, 'display.reasoning').description).toBe(copy.config.descriptions.reasoning)
     expect(findRow(first.rows, 'model.current').description).toBe(copy.config.descriptions.modelCurrent)
@@ -460,9 +474,15 @@ describe('loadConfigRows', () => {
     expect(findRow(first.rows, 'display.screen')).toMatchObject({ readOnly: true })
     expect(findRow(first.rows, 'display.previewLines')).toMatchObject({ prompt: true, readOnly: false })
 
-    const second = await loadRows({ display: { ...DISPLAY, color: false, animation: true } })
+    const second = await loadRows({
+      display: { ...DISPLAY, color: false, animation: true },
+      cardsMode: 'expanded',
+      reasoningLevel: 'detailed',
+    })
     expect(findRow(second.rows, 'display.color').value).toBe(copy.config.off)
     expect(findRow(second.rows, 'display.animation').value).toBe(copy.config.on)
+    expect(findRow(second.rows, 'display.cards').value).toBe('expanded')
+    expect(findRow(second.rows, 'display.reasoning').value).toBe('detailed')
 
     await activator(first.rows, 'display.cards')()
     await activator(first.rows, 'display.reasoning')()
@@ -490,6 +510,49 @@ describe('loadConfigRows', () => {
 
     await activator(rows, 'permission.read-only')()
     expect(calls).toEqual(['setPermission:read-only'])
+  })
+
+  it('marks configured defaults as profile-scoped when settings persistence is composed', async () => {
+    const options: readonly ConfigPermissionOption[] = [
+      ...PRESETS,
+      { value: 'auto', name: 'Auto review', description: 'Per-call review' },
+    ]
+    const { rows } = await loadRows({
+      presets: options,
+      defaultPresets: PRESETS,
+      persistPermissions: true,
+      permission: 'auto',
+    })
+
+    expect(findRow(rows, 'permission.read-only').scope).toBe('profile')
+    expect(findRow(rows, 'permission.workspace-write').scope).toBe('profile')
+    expect(findRow(rows, 'permission.auto')).toMatchObject({
+      scope: 'session',
+      marker: copy.prompt.permissionCurrent,
+    })
+
+    const unpersisted = await loadRows({
+      presets: options,
+      defaultPresets: PRESETS,
+      persistPermissions: false,
+    })
+    expect(findRow(unpersisted.rows, 'permission.read-only').scope).toBe('session')
+  })
+
+  it('replaces panel rows in place when setRows refreshes live state', async () => {
+    const initial = await loadRows({ presets: PRESETS, persistPermissions: true, permission: 'workspace-write' })
+    const harness = panelFor({ rows: initial.rows })
+    harness.panel.handleInput(TAB)
+    expect(visibleLines(harness.panel.render(160)).join('\n')).toContain('Workspace write')
+    expect(visibleLines(harness.panel.render(160)).join('\n')).toContain(`(profile · ${copy.prompt.permissionCurrent})`)
+
+    const updated = await loadRows({ presets: PRESETS, persistPermissions: true, permission: 'read-only' })
+    harness.panel.setRows(updated.rows)
+    const rendered = visibleLines(harness.panel.render(160))
+    const readOnlyLine = rendered.find(line => line.includes('Read only')) ?? ''
+    const workspaceLine = rendered.find(line => line.includes('Workspace write')) ?? ''
+    expect(readOnlyLine).toContain(`(profile · ${copy.prompt.permissionCurrent})`)
+    expect(workspaceLine).not.toContain(copy.prompt.permissionCurrent)
   })
 
   it('shows unavailable rows when the optional services are absent', async () => {

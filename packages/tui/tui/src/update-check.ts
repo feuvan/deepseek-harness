@@ -129,6 +129,17 @@ export function detectTuiInstallation(deps: UpdateCheckDeps = {}): TuiInstallati
 }
 
 /**
+ * Format the shell command that resumes one persisted Session in the terminal.
+ * @param sessionId - Session identity to pass to `--resume`.
+ * @param deps - injectable executable facts for installation-channel detection.
+ * @returns `dsh-tui --resume <id>` for prebuilt installs, otherwise `dsh tui --resume <id>`.
+ */
+export function formatResumeCommand(sessionId: string, deps: UpdateCheckDeps = {}): string {
+  const launcher = detectTuiInstallation(deps).channel === 'source' ? 'dsh tui' : 'dsh-tui'
+  return `${launcher} --resume ${sessionId}`
+}
+
+/**
  * Parse our release version into its upstream base and dated build suffix.
  * @param version - version string such as `0.2.2-rc.4-20261118.1`.
  * @returns base version, build date, and same-day sequence.

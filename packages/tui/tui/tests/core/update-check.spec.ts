@@ -4,6 +4,7 @@ import {
   checkForTuiUpdate,
   compareReleaseVersions,
   detectTuiInstallation,
+  formatResumeCommand,
   releaseNoteLines,
   updateCommand,
   updateDetailLines,
@@ -60,6 +61,15 @@ describe('detectTuiInstallation', () => {
 
   it('does not treat a source launch as an install', () => {
     expect(detectTuiInstallation({ execPath: '/usr/local/bin/node' })).toEqual({ channel: 'source' })
+  })
+
+  it('formats the resume command for source and prebuilt launches', () => {
+    expect(formatResumeCommand('session-abc', { execPath: '/usr/local/bin/node' }))
+      .toBe('dsh tui --resume session-abc')
+    expect(formatResumeCommand('session-abc', { execPath: mac }))
+      .toBe('dsh-tui --resume session-abc')
+    expect(formatResumeCommand('session-abc', { execPath: '/opt/dsh-tui/dsh-tui.exe', realpath: path => path }))
+      .toBe('dsh-tui --resume session-abc')
   })
 })
 

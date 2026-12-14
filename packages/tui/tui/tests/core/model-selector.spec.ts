@@ -173,7 +173,7 @@ describe('ModelSelectorPanel rendering', () => {
   it('renders the effort after it is cycled', () => {
     const { panel } = selector()
 
-    panel.handleInput('\x05')
+    panel.handleInput('\x14')
 
     expect(rendered(panel)).toContain('❯ alpha/a-1 Alpha One · high')
     expect(rendered(panel)).not.toContain('Alpha One · low')
@@ -235,17 +235,30 @@ describe('ModelSelectorPanel effort cycling', () => {
     const { panel, selected } = selector({ rows: [row] })
 
     expect(rendered(panel)).toContain('Gamma One · default')
-    panel.handleInput('\x05')
+    panel.handleInput('\x14')
     expect(rendered(panel)).toContain('Gamma One · low')
-    panel.handleInput('\x05')
+    panel.handleInput('\x14')
     panel.handleInput('\r')
     expect(selected).toEqual([{ provider: 'gamma', model: 'g-1', reasoningEffort: 'medium' }])
+  })
+
+  it('leaves Ctrl+E with the filter input for jumping to line end', () => {
+    const { panel } = selector()
+
+    typeText(panel, 'lp')
+    panel.handleInput('\x01')
+    typeText(panel, 'a')
+    panel.handleInput('\x05')
+    typeText(panel, 'ha')
+
+    expect(rendered(panel)).toContain('❯ alpha/a-1 Alpha One · low')
+    expect(rendered(panel)).not.toContain('beta/b-2')
   })
 
   it('ignores effort cycling without selectable efforts', () => {
     const { panel, selected } = selector({ rows: [BETA] })
 
-    panel.handleInput('\x05')
+    panel.handleInput('\x14')
     panel.handleInput('\r')
 
     expect(selected).toEqual([{ provider: 'beta', model: 'b-2' }])
@@ -254,7 +267,7 @@ describe('ModelSelectorPanel effort cycling', () => {
   it('ignores effort cycling when no row is visible', () => {
     const { panel, selected } = selector({ rows: [] })
 
-    panel.handleInput('\x05')
+    panel.handleInput('\x14')
     panel.handleInput('\r')
 
     expect(selected).toEqual([])
@@ -331,7 +344,7 @@ describe('ModelSelectorPanel filtering', () => {
     const { panel, selected } = selector()
     const branded = ReasoningEffortId('high')
 
-    panel.handleInput('\x05')
+    panel.handleInput('\x14')
     panel.handleInput('\r')
 
     expect(selected[0]?.reasoningEffort).toBe(branded)

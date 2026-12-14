@@ -44,6 +44,40 @@ const en = {
     /** Notice when the composition mounts no host shell service. */
     unavailable: 'This composition has no shell executor.',
   },
+  /** Ephemeral `/btw` side-question card and notices. */
+  btw: {
+    /** Card badge prefix. */
+    title: '/btw',
+    /** Placeholder while waiting for the first streamed token or tool call. */
+    thinking: 'Thinking…',
+    /** Marker appended when the user cancels an in-flight side question. */
+    cancelled: '[cancelled]',
+    /** Notice when bare `/btw` is run before any side question exists in this session. */
+    usage: 'Usage: /btw <question>',
+    /** Notice when a new `/btw <question>` is submitted while one is still running. */
+    busy: 'A /btw question is already running; press Esc to cancel it first.',
+    /** Notice when no model route is selected yet. */
+    noRoute: 'Select or connect a model first with /model or /login.',
+    /** Summary line for completed read-only tool calls. */
+    calledTools: (count: number, names: string): string =>
+      count === 1 ? `Called 1 tool (${names})` : `Called ${String(count)} tools (${names})`,
+    /** Indicator when live tool rows exceed the running preview window. */
+    earlierTools: (count: number): string => `… ${String(count)} earlier tool call(s)`,
+    /** Truncation line on a collapsed `/btw` card. */
+    moreLines: (count: number): string => `… ${String(count)} more line(s) (Tab to expand)`,
+    /** Footer key token to cancel a running question. */
+    hintCancel: 'Esc cancel',
+    /** Footer key token to dismiss a settled card. */
+    hintDismiss: 'Esc dismiss',
+    /** Footer key token to expand a collapsed card. */
+    hintExpand: 'Tab expand',
+    /** Footer key token to collapse an expanded card. */
+    hintCollapse: 'Tab collapse',
+    /** Footer key token to scroll an expanded overflowing card. */
+    hintScroll: '↑/↓ scroll',
+    /** Footer key token to cycle session `/btw` history. */
+    hintHistory: '←/→ history',
+  },
   /** Status labels. */
   status: {
     /** No driver activity. */
@@ -207,8 +241,8 @@ const en = {
       expanded: 'expanded',
       hidden: 'hidden',
     },
-    /** Notice after changing the mode. */
-    changed: (mode: string): string => `Tool cards: ${mode}`,
+    /** Footer segment naming the current mode. */
+    label: (mode: string): string => `cards ${mode}`,
     /** Usage hint for an unknown mode argument. */
     available: (values: string): string => `Available card modes: ${values}`,
   },
@@ -225,8 +259,6 @@ const en = {
     },
     /** Footer segment naming the current level. */
     label: (level: string): string => `reasoning ${level}`,
-    /** Notice after changing the level. */
-    changed: (level: string): string => `Reasoning visibility: ${level}`,
     /** Usage hint for an unknown level argument. */
     available: (values: string): string => `Available visibility levels: ${values}`,
   },
@@ -320,6 +352,7 @@ const en = {
     redraw: 'Repaint the screen',
     exit: 'Close the terminal',
     quit: 'Close the terminal',
+    btw: 'Ask a side question without touching conversation history, or reopen answers',
     queue: 'Queue a message, or edit the queue without an argument',
     steer: 'Steer a message into the running turn, or steer all queued messages',
     config: 'Show and change the configuration',
@@ -356,7 +389,7 @@ const en = {
       '  Ctrl+L             repaint',
       '  Ctrl+V             attach an image from the clipboard',
       '  Shift+Tab          cycle permission mode',
-      '  Ctrl+E             cycle reasoning effort',
+      '  Ctrl+T             cycle reasoning effort',
       '  PgUp/PgDn          scroll the transcript (fullscreen mode pages older history in)',
     ],
     /** Help panel command section title. */
@@ -545,7 +578,7 @@ const en = {
     /** Filter placeholder. */
     filter: 'Filter models',
     /** Hint line. */
-    hint: '↑/↓ move · Enter select · Ctrl+E reasoning effort · Esc cancel',
+    hint: '↑/↓ move · Enter select · Ctrl+T reasoning effort · Esc cancel',
     /** Model advertises no reasoning effort to cycle. */
     noEffort: 'This model exposes no reasoning effort.',
     /** Heading for the reasoning-effort chooser. */
@@ -774,6 +807,8 @@ const en = {
   exit: {
     /** Notice appended when the user leaves. */
     requested: 'Closing terminal…',
+    /** Heading printed to the restored terminal above the `--resume` command. */
+    resumeHint: 'Resume this session with:',
   },
 } as const
 
@@ -811,6 +846,23 @@ export const chinese: Copy = {
     fullOutput: path => `[完整输出：${path}]`,
     busy: '已有 shell 命令正在运行；可按 Esc 先取消。',
     unavailable: '当前组合没有 shell 执行服务。',
+  },
+  btw: {
+    title: '/btw',
+    thinking: '思考中…',
+    cancelled: '[已取消]',
+    usage: '用法：/btw <问题>',
+    busy: '已有 /btw 问题正在运行；请先按 Esc 取消。',
+    noRoute: '请先通过 /model 或 /login 选择或连接模型。',
+    calledTools: (count, names) => `调用了 ${String(count)} 个工具（${names}）`,
+    earlierTools: count => `… 更早的 ${String(count)} 次工具调用`,
+    moreLines: count => `… 另外 ${String(count)} 行（Tab 展开）`,
+    hintCancel: 'Esc 取消',
+    hintDismiss: 'Esc 关闭',
+    hintExpand: 'Tab 展开',
+    hintCollapse: 'Tab 折叠',
+    hintScroll: '↑/↓ 滚动',
+    hintHistory: '←/→ 历史',
   },
   status: {
     idle: '空闲',
@@ -922,6 +974,7 @@ export const chinese: Copy = {
     redraw: '重绘屏幕',
     exit: '关闭终端',
     quit: '关闭终端',
+    btw: '不写入主对话历史地提问旁路问题，或重新打开回答卡片',
     queue: '排队一条消息；不带参数时编辑队列',
     steer: '把消息插话到运行中的轮次；不带参数时插话全部排队消息',
     config: '显示并修改配置',
@@ -951,7 +1004,7 @@ export const chinese: Copy = {
       '  Ctrl+L             重绘',
       '  Ctrl+V             从剪贴板附加图片',
       '  Shift+Tab          循环权限模式',
-      '  Ctrl+E             循环推理强度',
+      '  Ctrl+T             循环推理强度',
       '  PgUp/PgDn          滚动 transcript（fullscreen 模式在顶部载入更早历史）',
     ],
     helpCommandsTitle: '命令',
@@ -1240,7 +1293,7 @@ export const chinese: Copy = {
       expanded: '展开',
       hidden: '隐藏',
     },
-    changed: (mode: string): string => `工具卡：${mode}`,
+    label: (mode: string): string => `工具卡 ${mode}`,
     available: (values: string): string => `可用工具卡模式：${values}`,
   },
   reasoning: {
@@ -1252,13 +1305,12 @@ export const chinese: Copy = {
       verbose: '完全展开',
     },
     label: level => `推理 ${level}`,
-    changed: level => `推理显示：${level}`,
     available: values => `可用推理显示级别：${values}`,
   },
   model: {
     title: '选择模型',
     filter: '筛选模型',
-    hint: '↑/↓ 移动 · Enter 选择 · Ctrl+E 推理强度 · Esc 取消',
+    hint: '↑/↓ 移动 · Enter 选择 · Ctrl+T 推理强度 · Esc 取消',
     noEffort: '该模型没有可用的推理强度。',
     effortTitle: '推理强度',
     effortCurrent: '当前',
@@ -1280,6 +1332,7 @@ export const chinese: Copy = {
   },
   exit: {
     requested: '正在关闭终端…',
+    resumeHint: '恢复此会话：',
   },
 }
 

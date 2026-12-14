@@ -17,6 +17,7 @@ import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { ReasoningEffortId, createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { AppExit } from '@deepseek-ai/dsh-cmdline'
+import type { CommandExecution } from '@deepseek-ai/dsh-commands'
 import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import {
   ScrollView, VStack, isViewportTUI, matchesKey, type Component, type MarkdownTheme, type OverlayHandle, type TUI,
@@ -47,7 +48,7 @@ import { AccountPanel } from './components/account.ts'
 import { PluginPanel, type PluginPanelRow, type PluginTab } from './components/plugins.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { PluginEntryId } from '@deepseek-ai/dsh-plugin-manager'
-import { checkForTuiUpdate, updateDetailLines, type TuiUpdateCheck } from './update-check.ts'
+import { checkForTuiUpdate, formatResumeCommand, updateDetailLines, type TuiUpdateCheck } from './update-check.ts'
 import { bindModelSelection, type ModelSelectionRef } from './model-selection.ts'
 import { TerminalTranscript } from './transcript.ts'
 import { createMarkdownTheme, createSelectListTheme } from './markdown.ts'
@@ -63,7 +64,16 @@ import type { TerminalCommand, TerminalDockComponent } from './contribution.ts'
 import { SESSION_HANDOFF_SERVICE } from './handoff.ts'
 import { CompletionController } from './completion.ts'
 import { PendingStrip } from './components/pending.ts'
-import { ConfigPanel, loadConfigRows, type ConfigPanelActions, type ConfigTeamMode, type DisplayField } from './config-panel.ts'
+import {
+  ConfigPanel,
+  loadConfigRows,
+  type ConfigActionResult,
+  type ConfigPanelActions,
+  type ConfigPermissionService,
+  type ConfigRow,
+  type ConfigTeamMode,
+  type DisplayField,
+} from './config-panel.ts'
 import { PromptEditor } from './components/editor.ts'
 import {
   parseLeadingBashCommand,
@@ -71,6 +81,8 @@ import {
   type ActiveBashRun,
   type BashMode,
 } from './bash-mode.ts'
+import { BtwController } from './btw.ts'
+import { BtwCard } from './components/btw-card.ts'
 
 /** The subset of SettingsForms the terminal display rows use. */
 interface SettingsService {
@@ -153,6 +165,10 @@ export class TerminalApp {
   private switchingSessions = false
   private bashMode: BashMode | null = null
   private activeBash: ActiveBashRun | undefined
+  private readonly btw: BtwController
+  private btwCard: BtwCard | undefined
+  private btwVisible = false
+  private btwExpanded = false
   private readonly createTerminal: () => TerminalSession
   private readonly contributedStrips: Component[] = []
   private readonly pendingCommands: TerminalCommand[] = []
@@ -175,6 +191,7 @@ export class TerminalApp {
     this.appExit = appExit
     this.createTerminal = createTerminal ?? (() => createTerminalSession(undefined, { screen: config.screen }))
     this.palette = createPalette(config.color)
+    this.btw = new BtwController(() => { this.syncBtw() })
   }
 
   /**
@@ -331,6 +348,7 @@ export class TerminalApp {
     }
     this.activeBash?.cancel()
     this.activeBash = undefined
+    this.btw.reset()
     this.modal.cancelCurrent()
     for (const dispose of this.disposers.splice(0)) {
       try {
@@ -1033,6 +1051,7 @@ export class TerminalApp {
       animation: () => this.config.animation,
       effort: () => this.effectiveEffort(),
       reasoning: () => this.transcript?.reasoningLevel() ?? 'standard',
+      cards: () => this.transcript?.cardsMode() ?? 'collapsed',
       turnStartedAt: () => transcript.turnStartedAt(),
       requestRender: () => { tui.requestRender() },
     })
@@ -1073,6 +1092,7 @@ export class TerminalApp {
         permission: (argument) => { this.choosePermission(argument) },
         queue: argument => this.queuePrompt(argument),
         steer: argument => this.steerPrompt(argument),
+        btw: (argument) => { this.btwCommand(argument) },
         config: () => { void this.openConfigPanel() },
         login: () => { this.openOnboarding() },
         account: () => { this.openAccountPanel() },
@@ -1122,6 +1142,13 @@ export class TerminalApp {
         overscroll: 'chain',
       })
       : transcriptHost
+    const btwCard = new BtwCard({
+      controller: this.btw,
+      palette: this.palette,
+      markdown,
+      requestRender: () => { this.syncBtw() },
+    })
+    this.btwCard = btwCard
     const pending = new PendingStrip(this.palette, () => status.snapshot())
     const bottom = new BottomPanel()
     this.bottom = bottom
@@ -1143,7 +1170,7 @@ export class TerminalApp {
     for (const command of this.pendingCommands.splice(0)) {
       this.contributedCommandDisposers.set(command, composer.registerCommand(command))
     }
-    const lower = new VStack([new ContributedStrips(this.contributedStrips), pending, editor, bottom, footer])
+    const lower = new VStack([new ContributedStrips(this.contributedStrips), btwCard, pending, editor, bottom, footer])
     if (isViewportTUI(tui)) {
       tui.setLayoutRoot(new VStack([
         { component: banner, basis: 'auto' },
@@ -1203,6 +1230,12 @@ export class TerminalApp {
         this.cancelBashMode()
         return { consume: true }
       }
+      if (!this.modal.hasActive()) {
+        const composerEmpty = (this.editor?.getText() ?? '') === '' && this.bashMode === null
+        if (this.btwCard?.handleKey(data, composerEmpty) === true) {
+          return { consume: true }
+        }
+      }
       if (matchesKey(data, 'ctrl+enter')) {
         if (this.bashMode !== null) {
           this.editor?.onSubmit?.(this.editor.getText())
@@ -1246,7 +1279,7 @@ export class TerminalApp {
         this.cyclePermission()
         return { consume: true }
       }
-      if (matchesKey(data, 'ctrl+e')) {
+      if (matchesKey(data, 'ctrl+t')) {
         void this.cycleEffort()
         return { consume: true }
       }
@@ -1279,6 +1312,7 @@ export class TerminalApp {
     }))
     this.disposers.push(this.ctx.on('agent/created', ({ agent: subject }) => {
       if (subject.session.id !== this.config.sessionId || subject === this.agent) return
+      this.btw.reset()
       this.bindAgent(subject)
       this.transcript?.clear()
       this.lastSeq = -1
@@ -2030,6 +2064,9 @@ export class TerminalApp {
     if (matchesKey(data, 'ctrl+c')) return false
     const surface = this.activeDockSurface()
     if (surface === undefined) {
+      if ((matchesKey(data, 'pageUp') || matchesKey(data, 'pageDown')) && this.btwCard?.handleKey(data, false) === true) {
+        return true
+      }
       this.loadOlderTranscript(data)
       return false
     }
@@ -2129,9 +2166,21 @@ export class TerminalApp {
           return { failed: true, notice: copy.config.writeFailed(error instanceof Error ? error.message : String(error)) }
         }
       },
-      setPermission: (value) => { this.dispatchCommand(`/permission ${value}`) },
-      toggleCards: () => { this.setCardsMode(undefined); return undefined },
-      toggleReasoning: () => { this.setReasoningVisibility(undefined); return undefined },
+      setPermission: async (value) => {
+        const result = await this.switchPermission(value)
+        panel.setRows(buildRows())
+        return result
+      },
+      toggleCards: () => {
+        this.setCardsMode(undefined)
+        panel.setRows(buildRows())
+        return undefined
+      },
+      toggleReasoning: () => {
+        this.setReasoningVisibility(undefined)
+        panel.setRows(buildRows())
+        return undefined
+      },
       setDisplay: async (field, value) => {
         const settings = this.ctx.get('settings') as SettingsService | undefined
         if (settings === undefined) return { failed: true, notice: copy.config.failed(copy.config.unavailable('settings')) }
@@ -2155,7 +2204,23 @@ export class TerminalApp {
       busyEnter: this.config.busyEnter,
       screen: this.config.screen,
     }
-    const rows = loadConfigRows({
+    let configPermissionPresets: ConfigPermissionService | undefined
+    if (permissionPresets !== undefined) {
+      configPermissionPresets = {
+        catalog: () => {
+          const catalog = permissionPresets.catalog()
+          return {
+            options: catalog.options.map((option) => {
+              const description = option.description ?? copy.prompt.permissionDescriptions[option.value]
+              if (description === undefined) return option
+              return { ...option, description }
+            }),
+            defaultOptions: catalog.defaultOptions,
+          }
+        },
+      }
+    }
+    const buildRows = (): readonly ConfigRow[] => loadConfigRows({
       model: {
         provider: selection.provider,
         model: selection.model,
@@ -2164,24 +2229,18 @@ export class TerminalApp {
       },
       permission: this.status?.snapshot().permission,
       display,
+      /* v8 ignore start -- openConfigPanel runs after startTerminal created this.transcript */
+      cardsMode: copy.cards.levels[this.transcript?.cardsMode() ?? 'collapsed'],
+      reasoningLevel: copy.reasoning.levels[this.transcript?.reasoningLevel() ?? 'standard'],
+      /* v8 ignore stop */
+      persistPermissions: this.ctx.get('settings') !== undefined,
       ...(teamMode === undefined ? {} : { teamMode }),
-      ...(permissionPresets === undefined
-        ? {}
-        : {
-          permissionPresets: {
-            catalog: () => ({
-              options: permissionPresets.catalog().options.map((option) => {
-                const description = option.description ?? copy.prompt.permissionDescriptions[option.value]
-                return description === undefined ? option : { ...option, description }
-              }),
-            }),
-          },
-        }),
+      permissionPresets: configPermissionPresets,
       actions,
     })
 
     const panel = new ConfigPanel({
-      rows,
+      rows: buildRows(),
       palette: this.palette,
       handlers: {
         onCancel: () => { this.closeConfigPanel() },
@@ -2284,6 +2343,12 @@ export class TerminalApp {
     this.tui?.requestRender()
   }
 
+  /** Recompute inline top padding and force a full screen and scrollback repaint. */
+  private redrawTranscript(): void {
+    this.inlineAnchor?.reanchor()
+    this.tui?.renderNow(true)
+  }
+
   /**
    * Cycle or set the transcript's reasoning-visibility level.
    * @param argument - an optional level id or localized name.
@@ -2298,15 +2363,14 @@ export class TerminalApp {
     } else {
       const parsed = parseReasoningLevel(query)
       if (parsed === undefined) {
-        this.transcript?.notice(copy.reasoning.available(REASONING_LEVELS.join(', ')))
+        transcript.notice(copy.reasoning.available(REASONING_LEVELS.join(', ')))
         return
       }
       level = parsed
     }
     transcript.setReasoningLevel(level)
     this.footer?.invalidate()
-    this.tui?.requestRender()
-    this.transcript?.notice(copy.reasoning.changed(copy.reasoning.levels[level]))
+    this.redrawTranscript()
   }
 
   /**
@@ -2329,8 +2393,8 @@ export class TerminalApp {
       mode = parsed
     }
     transcript.setCardsMode(mode)
-    this.tui?.requestRender()
-    transcript.notice(copy.cards.changed(copy.cards.levels[mode]))
+    this.footer?.invalidate()
+    this.redrawTranscript()
   }
 
   /** Push the current turn and modal state to the terminal's own status reporting. */
@@ -2375,6 +2439,10 @@ export class TerminalApp {
       this.cancelBashMode()
       return
     }
+    if (this.btw.isRunning()) {
+      this.btw.dismissOrCancel()
+      return
+    }
     const agent = this.agent
     if (agent !== undefined && agent.status === 'running') {
       agent.cancel({ kind: 'user' })
@@ -2408,9 +2476,64 @@ export class TerminalApp {
           void error
         }
       }
+      /* v8 ignore next -- every requestExit() caller runs after the Agent and terminal were bound */
+      const terminal = this.terminal?.terminal
       this.dispose()
+      /* v8 ignore next -- every requestExit() caller runs after the Agent and terminal were bound */
+      if (agent !== undefined && terminal !== undefined && agent.session.header.origin !== 'subagent') {
+        const resumeCommand = formatResumeCommand(agent.session.id)
+        const banner = `\r\n${this.palette.dim(copy.exit.resumeHint)}\r\n  ${this.palette.code(resumeCommand)}\r\n`
+        try {
+          terminal.write(banner)
+        } catch (_error) {
+          // A broken output stream after terminal teardown must not prevent process exit.
+        }
+      }
       this.appExit(code)
     })()
+  }
+
+  /** Request a frame after `/btw` state changes and re-anchor inline mode when the card shrinks or hides. */
+  private syncBtw(): void {
+    const visible = this.btw.isVisible()
+    const expanded = visible && this.btwCard?.isExpanded === true
+    const shrank = (this.btwVisible && !visible) || (this.btwExpanded && !expanded)
+    this.btwVisible = visible
+    this.btwExpanded = expanded
+    if (shrank) this.reanchorInline()
+    this.tui?.requestRender()
+  }
+
+  /**
+   * Start an ephemeral `/btw` side question, or reopen the latest answer in this Session.
+   * @param argument - side question text, or empty/undefined to reopen.
+   */
+  private btwCommand(argument: string | undefined): void {
+    const query = argument?.trim() ?? ''
+    if (query === '') {
+      if (!this.btw.reopen()) {
+        this.transcript?.notice(copy.btw.usage)
+      }
+      return
+    }
+    if (this.btw.isRunning()) {
+      this.transcript?.notice(copy.btw.busy)
+      return
+    }
+    const agent = this.agent
+    const selection = this.selection?.current
+    /* v8 ignore start -- the composer runs only after startTerminal bound the Agent and selection */
+    if (agent === undefined || selection === undefined) {
+      this.transcript?.notice(copy.btw.noRoute)
+      return
+    }
+    /* v8 ignore stop */
+    void this.btw.ask({
+      ctx: this.ctx,
+      agent,
+      selection,
+      question: query,
+    })
   }
 
   /**
@@ -2524,22 +2647,58 @@ export class TerminalApp {
   /**
    * Dispatch one registered command line and surface its immediate failure.
    * @param text - the command line, including its leading slash and argument.
+   * @returns the settled command execution, or `undefined` when not executed.
    */
-  private dispatchCommand(text: string): void {
+  private async dispatchCommand(text: string): Promise<CommandExecution | undefined> {
     const agent = this.agent
     if (agent === undefined) {
       this.transcript?.notice(copy.commands.agentNotReady)
-      return
+      return undefined
     }
     const controller = new AbortController()
-    void this.ctx.commands.execute(agent, text, [], controller.signal).then(
-      (result) => {
-        if (result === undefined) this.transcript?.notice(copy.commands.unknown(text.replace(/^\//u, '')))
-      },
-      (error: unknown) => {
-        this.transcript?.notice(copy.commands.failed(error instanceof Error ? error.message : String(error)))
-      },
-    )
+    try {
+      const result = await this.ctx.commands.execute(agent, text, [], controller.signal)
+      if (result === undefined) this.transcript?.notice(copy.commands.unknown(text.replace(/^\//u, '')))
+      return result
+    } catch (error: unknown) {
+      this.transcript?.notice(copy.commands.failed(error instanceof Error ? error.message : String(error)))
+      return undefined
+    }
+  }
+
+  /**
+   * Switch the current Session's permission preset through `/permission` and,
+   * when `ctx.settings` is composed and the preset is eligible as a default,
+   * persist it as `permission.defaultPreset` for future Sessions.
+   * @param preset - preset value selected by `/permission` or `/config`.
+   * @returns `{ failed: true }` when the switch or persistence fails, otherwise `undefined`.
+   */
+  private async switchPermission(preset: string): Promise<ConfigActionResult | undefined> {
+    const execution = await this.dispatchCommand(`/permission ${preset}`)
+    if (execution?.result.kind !== 'success') return { failed: true }
+    return await this.persistDefaultPermission(preset)
+  }
+
+  /**
+   * Save one permission preset as the profile default for future Sessions when
+   * both `ctx.settings` and `ctx.permissionPresets` are composed and the
+   * catalog advertises the preset in `defaultOptions`.
+   * @param preset - preset value already applied to the current Session.
+   * @returns `{ failed: true }` when the settings write fails, otherwise `undefined`.
+   */
+  private async persistDefaultPermission(preset: string): Promise<ConfigActionResult | undefined> {
+    const settings = this.ctx.get('settings') as SettingsService | undefined
+    const presets = this.ctx.get('permissionPresets')
+    if (settings === undefined || presets === undefined) return undefined
+    const eligible = presets.catalog().defaultOptions.some(option => option.value === preset)
+    if (!eligible) return undefined
+    try {
+      await settings.update('permission', { defaultPreset: preset })
+      return undefined
+    } catch (error: unknown) {
+      this.transcript?.notice(copy.config.writeFailed(errorMessage(error)))
+      return { failed: true }
+    }
   }
 
   /**
@@ -2549,12 +2708,12 @@ export class TerminalApp {
   private choosePermission(argument: string | undefined): void {
     const query = argument?.trim()
     if (query !== undefined && query !== '') {
-      this.dispatchCommand(`/permission ${query}`)
+      void this.switchPermission(query)
       return
     }
     const choices = this.permissionChoices()
     if (choices.length === 0) {
-      this.dispatchCommand('/permission')
+      void this.dispatchCommand('/permission')
       return
     }
     const current = this.status?.snapshot().permission
@@ -2569,7 +2728,7 @@ export class TerminalApp {
           ...(description === undefined ? {} : { description }),
         }
       }),
-      (item) => { this.dispatchCommand(`/permission ${item.value}`) },
+      (item) => { void this.switchPermission(item.value) },
       () => {},
     )
   }

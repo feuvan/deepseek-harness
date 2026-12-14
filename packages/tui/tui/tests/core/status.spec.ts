@@ -51,6 +51,7 @@ function statusModel(overrides: Partial<StatusDeps> = {}): { model: StatusModel;
     animation: () => false,
     effort: () => ({ level: undefined, implicit: false }),
     reasoning: () => 'standard',
+    cards: () => 'collapsed',
     turnStartedAt: () => undefined,
     requestRender,
     ...overrides,
@@ -70,6 +71,7 @@ describe('StatusModel', () => {
       effort: undefined,
       effortImplicit: false,
       reasoning: copy.reasoning.label('standard'),
+      cards: copy.cards.label('collapsed'),
       inputTokens: 0,
       outputTokens: 0,
       cacheRate: undefined,
@@ -147,6 +149,7 @@ describe('StatusModel', () => {
       effort: 'high',
       effortImplicit: false,
       reasoning: copy.reasoning.label('standard'),
+      cards: copy.cards.label('collapsed'),
       inputTokens: 400,
       outputTokens: 20,
       cacheRate: 0.75,
@@ -235,16 +238,18 @@ describe('StatusModel', () => {
     expect(model.snapshot().contextPercent).toBeUndefined()
   })
 
-  it('reports the active reasoning level from its reader', async () => {
+  it('reports the active reasoning level and card mode from their readers', async () => {
     const harness = await statusHarness()
     const { model } = statusModel({
       ctx: harness.ctx,
       agent: () => harness.agent.agent,
       selection: selectionRef({ provider: 'test', model: 'test-model' }),
       reasoning: () => 'verbose',
+      cards: () => 'expanded',
     })
 
     expect(model.snapshot().reasoning).toBe(copy.reasoning.label('verbose'))
+    expect(model.snapshot().cards).toBe(copy.cards.label('expanded'))
   })
 
   it('reports the effective effort from its reader', async () => {
