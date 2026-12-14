@@ -39,6 +39,7 @@ async function autocompleteHarness(options: {
   readonly list?: ReferenceList | undefined
   readonly withoutReferences?: boolean
   readonly withoutAgent?: boolean
+  readonly isBashMode?: () => boolean
 } = {}): Promise<AutocompleteHarness> {
   const ctx = testContext()
   ctx.provide('commands', { list: () => [], execute: async () => undefined })
@@ -66,6 +67,7 @@ async function autocompleteHarness(options: {
     agent: () => agent,
     cwd: () => CWD,
     commands: () => commands,
+    ...(options.isBashMode === undefined ? {} : { isBashMode: options.isBashMode }),
   }
   return {
     provider: new TerminalAutocompleteProvider(deps),
@@ -331,5 +333,18 @@ describe('TerminalAutocompleteProvider construction', () => {
     const harness = await autocompleteHarness()
 
     expect(harness.commands()).toHaveLength(2)
+  })
+
+  it('suppresses slash-command completion for absolute Unix paths in Bash mode while preserving @ mentions', async () => {
+    const harness = await autocompleteHarness({
+      candidates: [{ path: 'src/index.ts', kind: 'file' }],
+      isBashMode: () => true,
+    })
+
+    expect((await suggest(harness.provider, ['/he'], 0, 3)).suggestions).toBeNull()
+    const mention = await suggest(harness.provider, ['/bin/cat @sr'], 0, 12)
+    expect(mention.suggestions?.items).toEqual([
+      { value: '@src/index.ts', label: 'src/index.ts', description: copy.autocomplete.file },
+    ])
   })
 })

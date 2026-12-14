@@ -262,6 +262,13 @@ describe('copy dictionaries', () => {
     expect(copy.commands.helpKeys).toContain(
       '  PgUp/PgDn          scroll the transcript (fullscreen mode pages older history in)',
     )
+    expect(copy.composer.bashContext).toContain('Enter runs')
+    expect(copy.composer.bashLocal).toContain('Local bash mode')
+    expect(copy.bash.localBadge).toBe('local')
+    expect(copy.bash.cancelled).toBe('[cancelled]')
+    expect(copy.bash.fullOutput('/tmp/out.log')).toBe('[full output: /tmp/out.log]')
+    expect(copy.bash.busy).toContain('Esc')
+    expect(copy.bash.unavailable).toContain('shell')
 
     setCopyLocale('zh')
     expect(copy.composer.scrollToEnd).toBe('↓ 回到底部 · esc')
@@ -269,6 +276,13 @@ describe('copy dictionaries', () => {
       '  Esc                中断运行中的轮次；fullscreen 模式下先回到 transcript 底部',
     )
     expect(copy.commands.helpKeys).toContain('  PgUp/PgDn          滚动 transcript（fullscreen 模式在顶部载入更早历史）')
+    expect(copy.composer.bashContext).toContain('Bash 模式')
+    expect(copy.composer.bashLocal).toContain('本地 Bash 模式')
+    expect(copy.bash.localBadge).toBe('仅本地')
+    expect(copy.bash.cancelled).toBe('[已取消]')
+    expect(copy.bash.fullOutput('/tmp/out.log')).toBe('[完整输出：/tmp/out.log]')
+    expect(copy.bash.busy).toContain('Esc')
+    expect(copy.bash.unavailable).toContain('shell')
   })
 
   it('formats the bottom-dock and reasoning labels', () => {

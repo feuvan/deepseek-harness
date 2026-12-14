@@ -82,7 +82,7 @@ dsh-tui plugin why <package>
 
 ### 交互界面
 
-Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，[`@deepseek-ai/dsh-tui-agent-team`](../agent-team/README.zh.md) 插件通过 seam 添加终端视图。Team 模式开启后，一旦会话拥有 teammate 或共享任务，编辑器上方就会出现一行 Team 状态；`/team` 在 dock 中打开只读的 Members / Shared tasks 面板（Tab/←/→ 切换，↑/↓ 与 PgUp/PgDn 移动，Esc 关闭）。该面板读取根会话的 `agentTeam` projection，并与 native 智能体团队面板展示同一套事实：teammate 运行/未运行状态、模型，以及任务状态、可开始/阻塞、owner、依赖、写入范围与警告。Enter 打开选中 teammate 的 transcript，或展开选中任务的完整描述；任务与消息变更仍由 Team 工具和会话完成。`/config` 的模型与推理强度分区提供**使用智能体团队**开关，按根会话保存且默认关闭；subagent 会话与没有 Team 服务的组合不显示该开关，会话运行后再关闭会先请求确认。没有 Team 服务的组合既没有状态行也没有开关，`/team` 会说明 Agent Teams 不可用。Enter 发送空闲提示，Agent 运行时排队到下一轮；Ctrl+Enter 使用相反投递方式，编辑器为空时插话全部排队消息。`/queue <text>` 显式排队，`/queue` 打开队列面板（↑/↓、Enter 插话、`e` 移回编辑器、`x` 删除、Esc 关闭），`/steer <text>` 直接插话。编辑器为空时 Esc 中断运行中的轮次；Ctrl+C 关闭活动面板、取消运行中的轮次，或空闲时退出。Ctrl+O 在收缩、展开与隐藏工具卡之间循环；Ctrl+R 切换推理显示；Ctrl+L 重绘；Ctrl+V 从宿主剪贴板附加图片；Shift+Tab 循环权限模式；Ctrl+E 推进当前模型的推理强度。PgUp/PgDn 滚动，鼠标滚轮滚动，拖拽选择通过 OSC 52 复制，Ctrl+Shift+F 打开 transcript 搜索。编辑器上方的一条暗色提示行显示 Agent 尚未消费的 steering 与排队消息，终端通过 OSC 9;4 与 OSC 7501 报告 working/blocked/idle。
+Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，[`@deepseek-ai/dsh-tui-agent-team`](../agent-team/README.zh.md) 插件通过 seam 添加终端视图。Team 模式开启后，一旦会话拥有 teammate 或共享任务，编辑器上方就会出现一行 Team 状态；`/team` 在 dock 中打开只读的 Members / Shared tasks 面板（Tab/←/→ 切换，↑/↓ 与 PgUp/PgDn 移动，Esc 关闭）。该面板读取根会话的 `agentTeam` projection，并与 native 智能体团队面板展示同一套事实：teammate 运行/未运行状态、模型，以及任务状态、可开始/阻塞、owner、依赖、写入范围与警告。Enter 打开选中 teammate 的 transcript，或展开选中任务的完整描述；任务与消息变更仍由 Team 工具和会话完成。`/config` 的模型与推理强度分区提供**使用智能体团队**开关，按根会话保存且默认关闭；subagent 会话与没有 Team 服务的组合不显示该开关，会话运行后再关闭会先请求确认。没有 Team 服务的组合既没有状态行也没有开关，`/team` 会说明 Agent Teams 不可用。Enter 发送空闲提示，Agent 运行时排队到下一轮；Ctrl+Enter 使用相反投递方式，编辑器为空时插话全部排队消息。`/queue <text>` 显式排队，`/queue` 打开队列面板（↑/↓、Enter 插话、`e` 移回编辑器、`x` 删除、Esc 关闭），`/steer <text>` 直接插话。编辑器为空时输入 `!` 进入 `!>` Bash 模式（通过 `ctx.shell` 以完整宿主权限执行，并把 `<user-bash-command>` 结果注入 Agent 上下文），再次输入 `!` 进入 `!!>` 本地 Bash 模式（不加入上下文），空缓冲区按 Backspace 退回上一级，按 Esc 或 Ctrl+C 取消 Bash 编辑或终止正在运行的 Bash 子进程而不打断运行中的 Agent 轮次。编辑器为空时 Esc 中断运行中的轮次；Ctrl+C 关闭活动面板、取消运行中的轮次，或空闲时退出。Ctrl+O 在收缩、展开与隐藏工具卡之间循环；Ctrl+R 切换推理显示；Ctrl+L 重绘；Ctrl+V 从宿主剪贴板附加图片；Shift+Tab 循环权限模式；Ctrl+E 推进当前模型的推理强度。PgUp/PgDn 滚动，鼠标滚轮滚动，拖拽选择通过 OSC 52 复制，Ctrl+Shift+F 打开 transcript 搜索。编辑器上方的一条暗色提示行显示 Agent 尚未消费的 steering 与排队消息，终端通过 OSC 9;4 与 OSC 7501 报告 working/blocked/idle。
 
 已注册命令（`/compact`、`/goal`、`/plan`、`/permission`、`/skill:...`）通过 `ctx.commands` 派发并渲染其记录结果；终端专属控制（`/help`、`/status`、`/model`、`/preset`、`/sessions`、`/resume`、`/team`、`/effort`、`/permission`、`/queue`、`/steer`、`/config`、`/clear`、`/reasoning`、`/cards`、`/redraw`、`/exit`、`/quit`）由终端自身处理。
 
@@ -122,6 +122,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 | [`src/components/`](src/components) | 横幅、页脚、编辑器、transcript 块、对话框 |
 | [`src/interactions.ts`](src/interactions.ts) | 在底部 dock 中呈现的问题与审批应答者 |
 | [`src/commands.ts`](src/commands.ts) | 编辑器提交、终端本地命令、命令目录 |
+| [`src/bash-mode.ts`](src/bash-mode.ts) | `!` 与 `!!` Bash 模式执行、流式输出与 `<user-bash-command>` 上下文封装 |
 | [`src/handoff.ts`](src/handoff.ts) | `/resume` 与 `/sessions` 使用的应用外壳会话交接契约 |
 | [`src/model-selector.ts`](src/model-selector.ts) | 建议性模型目录与选择器 |
 | [`src/status.ts`](src/status.ts) | 来自会话投影的页脚数值 |

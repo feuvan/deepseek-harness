@@ -10,6 +10,7 @@ import { Markdown, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Compone
 import { diffLines } from 'diff'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { FileDiff, ToolCallView, ToolResultView } from '@deepseek-ai/dsh-tools'
+import type { BashMode, SettledUserBash } from '../bash-mode.ts'
 import { copy } from '../copy.ts'
 import type { CardMode } from '../cards.ts'
 import { displayText } from '../display-text.ts'
@@ -256,6 +257,130 @@ export class CommandBlock implements Component {
 
   /** No cached state exists, so nothing must be invalidated. */
   invalidate(): void {}
+}
+
+/** One user-initiated `!` or `!!` shell command and its live or settled output. */
+export class UserBashBlock implements Component {
+  private readonly command: string
+  private readonly mode: BashMode
+  private readonly context: BlockContext
+  private liveOutput = ''
+  private settled: SettledUserBash | undefined
+  private linesCache: { width: number; cardMode: CardMode; lines: string[] } | undefined
+
+  /**
+   * @param command - executed shell command text.
+   * @param mode - `'context'` (`!`) or `'local'` (`!!`).
+   * @param context - render values.
+   */
+  constructor(command: string, mode: BashMode, context: BlockContext) {
+    this.command = command
+    this.mode = mode
+    this.context = context
+  }
+
+  /**
+   * Update incremental live output while the command runs.
+   * @param output - accumulated combined stdout/stderr text.
+   */
+  setOutput(output: string): void {
+    this.liveOutput = output
+    this.linesCache = undefined
+  }
+
+  /**
+   * Finalize the block with settled command facts.
+   * @param settled - exit status, output, cancellation, and spill facts.
+   */
+  settle(settled: SettledUserBash): void {
+    this.settled = settled
+    this.liveOutput = settled.output
+    this.linesCache = undefined
+  }
+
+  /** Drop cached lines when terminal width or card visibility mode changes. */
+  invalidate(): void {
+    this.linesCache = undefined
+  }
+
+  /**
+   * Render the command header, bounded output body, and status lines.
+   * @param width - available terminal columns.
+   * @returns styled lines.
+   */
+  render(width: number): string[] {
+    const cardMode = this.context.cardMode()
+    const cached = this.linesCache
+    if (cached !== undefined && cached.width === width && cached.cardMode === cardMode) return cached.lines
+    const lines = this.buildLines(width, cardMode)
+    this.linesCache = { width, cardMode, lines }
+    return lines
+  }
+
+  private buildLines(width: number, cardMode: CardMode): string[] {
+    const palette = this.context.palette
+    const settled = this.settled
+    const glyph = settled === undefined ? '○' : '●'
+    let tone: 'warning' | 'success' | 'error' = 'warning'
+    if (settled !== undefined && !settled.cancelled) {
+      const ok = settled.exitCode === 0 && settled.signal === null
+      tone = ok ? 'success' : 'error'
+    }
+    const newlineIndex = this.command.indexOf('\n')
+    const firstCommandLine = newlineIndex < 0 ? this.command : this.command.slice(0, newlineIndex)
+    const suffix = newlineIndex < 0 ? '' : ' …'
+    const badge = this.mode === 'local' ? ` · ${copy.bash.localBadge}` : ''
+    const header = `${glyph} ${copy.card.command} ${displayText(firstCommandLine)}${suffix}${badge}`
+    const lines = [palette[tone](truncateToWidth(header, width))]
+
+    const inner = Math.max(1, width - 2)
+    const statusLines: string[] = []
+    if (settled !== undefined) {
+      if (settled.cancelled) {
+        statusLines.push(`  ${palette.warning(truncateToWidth(copy.bash.cancelled, inner))}`)
+      } else if (settled.exitCode !== null && settled.exitCode !== 0) {
+        statusLines.push(`  ${palette.warning(truncateToWidth(`[exit ${String(settled.exitCode)}]`, inner))}`)
+      } else if (settled.signal !== null) {
+        statusLines.push(`  ${palette.warning(truncateToWidth(`[${settled.signal}]`, inner))}`)
+      }
+      if (settled.spillPath !== undefined) {
+        statusLines.push(`  ${palette.dim(truncateToWidth(copy.bash.fullOutput(displayText(settled.spillPath)), inner))}`)
+      }
+    }
+
+    if (cardMode === 'hidden') {
+      lines.push(...statusLines)
+      return lines
+    }
+
+    const rawSource = settled === undefined ? this.liveOutput : settled.output
+    const rawText = rawSource.endsWith('\n') ? rawSource.slice(0, -1) : rawSource
+    if (rawText !== '') {
+      const outputLines: string[] = []
+      for (const rawLine of displayText(rawText).split('\n')) {
+        if (outputLines.length >= MAX_BODY_LINES) break
+        outputLines.push(truncateToWidth(rawLine, inner))
+      }
+      if (cardMode === 'expanded' || outputLines.length <= this.context.previewLines) {
+        for (const line of outputLines) lines.push(`  ${palette.dim(line)}`)
+      } else if (settled === undefined) {
+        const hidden = outputLines.length - this.context.previewLines
+        lines.push(`  ${palette.dim(copy.notice.hiddenLines(hidden))}`)
+        for (const line of outputLines.slice(-this.context.previewLines)) {
+          lines.push(`  ${palette.dim(line)}`)
+        }
+      } else {
+        for (const line of outputLines.slice(0, this.context.previewLines)) {
+          lines.push(`  ${palette.dim(line)}`)
+        }
+        const hidden = outputLines.length - this.context.previewLines
+        lines.push(`  ${palette.dim(copy.notice.hiddenLines(hidden))}`)
+      }
+    }
+
+    lines.push(...statusLines)
+    return lines
+  }
 }
 
 /** One tool card with a status header and a recessed body. */

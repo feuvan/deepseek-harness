@@ -28,6 +28,8 @@ export interface TerminalAutocompleteDeps {
   readonly cwd: () => string
   /** @returns the current slash-command catalog. */
   readonly commands: () => readonly SlashCommand[]
+  /** @returns whether the composer is currently in `!` or `!!` Bash mode. */
+  readonly isBashMode?: () => boolean
 }
 
 /**
@@ -63,8 +65,10 @@ export class TerminalAutocompleteProvider implements AutocompleteProvider {
   ): Promise<AutocompleteSuggestions | null> {
     const line = lines[cursorLine] ?? ''
     // Slash commands own their arguments; an `@` inside a command line is not a
-    // workspace mention.
-    if (line.trimStart().startsWith('/')) return this.delegate.getSuggestions(lines, cursorLine, cursorCol, options)
+    // workspace mention. In Bash mode a leading `/` is a filesystem path.
+    if (this.deps.isBashMode?.() !== true && line.trimStart().startsWith('/')) {
+      return this.delegate.getSuggestions(lines, cursorLine, cursorCol, options)
+    }
     // Prose never opens path completion: a plain space must not list the
     // workspace. Local files are referenced explicitly through `@` mentions.
     const token = activeAtToken(line, cursorCol)

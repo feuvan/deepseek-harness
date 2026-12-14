@@ -24,8 +24,25 @@ const en = {
     idle: 'Type a message. Enter sends; Ctrl+C cancels or exits.',
     /** Placeholder shown while a turn runs. */
     running: 'Enter queues for the next turn; Ctrl+C cancels the turn.',
+    /** Placeholder shown while `!` Bash mode is active (shared with Agent context). */
+    bashContext: 'Bash mode (shared with agent): Enter runs · ! local-only · Esc cancels',
+    /** Placeholder shown while `!!` Bash mode is active (terminal-local only). */
+    bashLocal: 'Local bash mode (excluded from context): Enter runs · Backspace steps back · Esc cancels',
     /** Label of the scroll-to-end indicator. */
     scrollToEnd: '↓ Back to bottom · esc',
+  },
+  /** Interactive `!` / `!!` user Bash execution copy. */
+  bash: {
+    /** Header suffix marking a `!!` command excluded from Agent context. */
+    localBadge: 'local',
+    /** Status line when the user cancels a running shell command. */
+    cancelled: '[cancelled]',
+    /** Status line pointing to the full spilled output file. */
+    fullOutput: (path: string): string => `[full output: ${path}]`,
+    /** Notice when another user shell command is already running. */
+    busy: 'A shell command is already running; press Esc to cancel it first.',
+    /** Notice when the composition mounts no host shell service. */
+    unavailable: 'This composition has no shell executor.',
   },
   /** Status labels. */
   status: {
@@ -329,6 +346,7 @@ const en = {
     /** Help panel key descriptions. */
     helpKeys: [
       '  Enter              send, steer, or run a command',
+      '  ! / !!             activate bash mode (! adds to context, !! local-only; Esc cancels)',
       '  Esc                interrupt; in fullscreen mode it first returns to the transcript bottom',
       '  Alt+Enter/Ctrl+J   insert a newline',
       '  Ctrl+C             cancel a running turn, then exit when idle',
@@ -783,7 +801,16 @@ export const chinese: Copy = {
   composer: {
     idle: '输入消息。Enter 发送；Ctrl+C 取消或退出。',
     running: 'Enter 排队到下一轮；Ctrl+C 取消当前轮次。',
+    bashContext: 'Bash 模式（结果加入上下文）：Enter 执行 · ! 切为仅本地 · Esc 取消',
+    bashLocal: '本地 Bash 模式（不加入上下文）：Enter 执行 · Backspace 返回上一级 · Esc 取消',
     scrollToEnd: '↓ 回到底部 · esc',
+  },
+  bash: {
+    localBadge: '仅本地',
+    cancelled: '[已取消]',
+    fullOutput: path => `[完整输出：${path}]`,
+    busy: '已有 shell 命令正在运行；可按 Esc 先取消。',
+    unavailable: '当前组合没有 shell 执行服务。',
   },
   status: {
     idle: '空闲',
@@ -914,6 +941,7 @@ export const chinese: Copy = {
     helpTitle: '按键',
     helpKeys: [
       '  Enter              发送、steer 或执行命令',
+      '  ! / !!             激活 Bash 模式（! 加入上下文，!! 仅本地；Esc 取消）',
       '  Esc                中断运行中的轮次；fullscreen 模式下先回到 transcript 底部',
       '  Alt+Enter/Ctrl+J   插入换行',
       '  Ctrl+C             取消运行中的轮次，空闲时退出',

@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
+import type {} from '@deepseek-ai/dsh-shell'
 import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { ReasoningEffortId, createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
@@ -64,6 +65,12 @@ import { CompletionController } from './completion.ts'
 import { PendingStrip } from './components/pending.ts'
 import { ConfigPanel, loadConfigRows, type ConfigPanelActions, type ConfigTeamMode, type DisplayField } from './config-panel.ts'
 import { PromptEditor } from './components/editor.ts'
+import {
+  parseLeadingBashCommand,
+  startUserBashCommand,
+  type ActiveBashRun,
+  type BashMode,
+} from './bash-mode.ts'
 
 /** The subset of SettingsForms the terminal display rows use. */
 interface SettingsService {
@@ -144,6 +151,8 @@ export class TerminalApp {
   private disposed = false
   private exiting = false
   private switchingSessions = false
+  private bashMode: BashMode | null = null
+  private activeBash: ActiveBashRun | undefined
   private readonly createTerminal: () => TerminalSession
   private readonly contributedStrips: Component[] = []
   private readonly pendingCommands: TerminalCommand[] = []
@@ -186,6 +195,7 @@ export class TerminalApp {
     this.transcript?.setPreviewLines(next.previewLines)
     this.transcript?.setWindowBlocks(next.screen === 'inline' ? Number.MAX_SAFE_INTEGER : next.windowBlocks)
     if (next.locale !== previous.locale) setCopyLocale(resolveLocale(next.locale))
+    if (next.locale !== previous.locale || next.color !== previous.color) this.syncComposerAppearance()
     if (next.title !== previous.title) this.tui?.terminal.setTitle(this.titleLine())
     this.tui?.requestRender()
   }
@@ -319,6 +329,8 @@ export class TerminalApp {
       clearInterval(this.animation)
       this.animation = undefined
     }
+    this.activeBash?.cancel()
+    this.activeBash = undefined
     this.modal.cancelCurrent()
     for (const dispose of this.disposers.splice(0)) {
       try {
@@ -1077,6 +1089,22 @@ export class TerminalApp {
     this.composer = composer
     editor.onSubmit = (line: string) => {
       editor.setText('')
+      if (this.bashMode !== null) {
+        const mode = this.bashMode
+        this.setBashMode(null)
+        if (line.trim() !== '') {
+          const prefix = mode === 'local' ? '!!' : '!'
+          editor.addToHistory(`${prefix}${line}`)
+          this.runUserBash(mode, line)
+        }
+        return
+      }
+      const prefixed = parseLeadingBashCommand(line)
+      if (prefixed !== undefined) {
+        editor.addToHistory(line)
+        this.runUserBash(prefixed.mode, prefixed.command)
+        return
+      }
       editor.addToHistory(line)
       composer.submit(line)
     }
@@ -1149,7 +1177,37 @@ export class TerminalApp {
       }
       if (this.bottomList?.handleInput(data) === true) return { consume: true }
       if (this.completion?.handleInput(data) === true) return { consume: true }
+      if ((this.editor?.getText() ?? '') === '') {
+        if (data === '!' && this.bashMode === null) {
+          this.setBashMode('context')
+          return { consume: true }
+        }
+        if (data === '!' && this.bashMode === 'context') {
+          this.setBashMode('local')
+          return { consume: true }
+        }
+        if (matchesKey(data, 'backspace') && this.bashMode === 'local') {
+          this.setBashMode('context')
+          return { consume: true }
+        }
+        if (matchesKey(data, 'backspace') && this.bashMode === 'context') {
+          this.setBashMode(null)
+          return { consume: true }
+        }
+      }
+      if (matchesKey(data, 'escape') && this.activeBash !== undefined) {
+        this.activeBash.cancel()
+        return { consume: true }
+      }
+      if (matchesKey(data, 'escape') && this.bashMode !== null) {
+        this.cancelBashMode()
+        return { consume: true }
+      }
       if (matchesKey(data, 'ctrl+enter')) {
+        if (this.bashMode !== null) {
+          this.editor?.onSubmit?.(this.editor.getText())
+          return { consume: true }
+        }
         const text = this.editor?.getText() ?? ''
         if (text.trim() !== '') {
           this.editor?.setText('')
@@ -1215,7 +1273,7 @@ export class TerminalApp {
     }))
     this.disposers.push(this.ctx.on('agent/status', ({ agent: subject }) => {
       if (subject !== this.agent) return
-      this.editor?.setHint(this.palette.dim(subject.status === 'running' ? copy.composer.running : copy.composer.idle))
+      this.syncComposerAppearance()
       this.updateActivity()
       this.tui?.requestRender()
     }))
@@ -1324,7 +1382,84 @@ export class TerminalApp {
       agent: () => this.agent,
       cwd: () => this.status?.snapshot().cwd ?? process.cwd(),
       commands: () => this.composer?.slashCommands() ?? [],
+      isBashMode: () => this.bashMode !== null,
     })
+  }
+
+  /** Sync the composer prompt, border color, and placeholder hint with the current mode and Agent state. */
+  private syncComposerAppearance(): void {
+    const editor = this.editor
+    /* v8 ignore next -- applyConfig may fire before startTerminal constructs the editor */
+    if (editor === undefined) return
+    if (this.bashMode === 'context') {
+      editor.setPrompt(`${this.palette.warning('!>')} `)
+      editor.setBorderColor(text => this.palette.warning(text))
+      editor.setHint(this.palette.dim(copy.composer.bashContext))
+      return
+    }
+    if (this.bashMode === 'local') {
+      editor.setPrompt(`${this.palette.secondary('!!>')} `)
+      editor.setBorderColor(text => this.palette.secondary(text))
+      editor.setHint(this.palette.dim(copy.composer.bashLocal))
+      return
+    }
+    editor.setPrompt(`${this.palette.prompt('dsh>')} `)
+    editor.setBorderColor(text => this.palette.border(text))
+    const hint = this.agent?.status === 'running' ? copy.composer.running : copy.composer.idle
+    editor.setHint(this.palette.dim(hint))
+  }
+
+  /**
+   * Switch the composer between normal prompt mode and `!` / `!!` Bash modes.
+   * @param mode - next Bash mode, or null for normal `dsh>` mode.
+   */
+  private setBashMode(mode: BashMode | null): void {
+    this.bashMode = mode
+    this.syncComposerAppearance()
+    this.completion?.close()
+    this.tui?.requestRender()
+  }
+
+  /** Exit `!` / `!!` Bash mode and clear any draft command text. */
+  private cancelBashMode(): void {
+    this.editor?.setText('')
+    this.setBashMode(null)
+  }
+
+  /**
+   * Launch one user-initiated `!` or `!!` shell command against the host shell executor.
+   * @param mode - `'context'` (`!`) or `'local'` (`!!`).
+   * @param rawCommand - command text entered in the composer.
+   */
+  private runUserBash(mode: BashMode, rawCommand: string): void {
+    const command = rawCommand.trim()
+    if (command === '') return
+    if (this.activeBash !== undefined) {
+      this.transcript?.notice(copy.bash.busy, 'warning')
+      return
+    }
+    const shell = this.ctx.get('shell')
+    const transcript = this.transcript
+    /* v8 ignore next -- runUserBash runs from editor.onSubmit after startTerminal creates transcript */
+    if (shell === undefined || transcript === undefined) {
+      this.transcript?.notice(copy.bash.unavailable, 'warning')
+      return
+    }
+    const card = transcript.appendUserBash(command, mode)
+    const run = startUserBashCommand({
+      ctx: this.ctx,
+      shell,
+      agent: this.agent,
+      mode,
+      command,
+      card,
+      recordInjectedMessage: (id) => { transcript.recordInjectedBashMessage(id) },
+      onDone: () => {
+        if (this.activeBash === run) this.activeBash = undefined
+        this.tui?.requestRender()
+      },
+    })
+    this.activeBash = run
   }
 
   /** Cancel the running turn from the Esc binding, reporting the interrupt. */
@@ -2230,6 +2365,14 @@ export class TerminalApp {
     }
     if (this.completion?.active === true) {
       this.completion.close()
+      return
+    }
+    if (this.activeBash !== undefined) {
+      this.activeBash.cancel()
+      return
+    }
+    if (this.bashMode !== null) {
+      this.cancelBashMode()
       return
     }
     const agent = this.agent

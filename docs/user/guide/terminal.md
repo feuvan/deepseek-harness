@@ -35,13 +35,14 @@ The banner names the model and the Session. The transcript above the composer sh
 | Key | Action |
 |---|---|
 | Enter | Send a prompt; while a turn runs, queue it for the next turn |
+| `!` / `!!` | On an empty composer, activate Bash mode (`!` shares output with the agent; a second `!` runs local-only; `Backspace` steps back) |
 | Ctrl+Enter | Steer while a turn runs (queues when busy Enter is set to steer); with an empty composer, steer every queued message |
 | Alt+Enter or Ctrl+J | Insert a newline |
 | Ctrl+C | Close the open panel, cancel a running turn, or exit when idle |
 | Ctrl+O | Cycle tool-card visibility (collapsed → expanded → hidden) |
 | Ctrl+R | Cycle reasoning visibility (compact → standard → detailed → verbose) |
 | Ctrl+L | Repaint the screen |
-| Esc | Interrupt a running turn when the composer is empty; in `fullscreen` mode also return to the transcript bottom when scrolled |
+| Esc | Cancel Bash mode or kill a running `!` command; otherwise interrupt a running turn when the composer is empty (or return to the bottom when scrolled in `fullscreen` mode) |
 | Ctrl+V | Attach an image from the clipboard |
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+E | Advance the current model's reasoning effort |
@@ -51,6 +52,10 @@ The banner names the model and the Session. The transcript above the composer sh
 | Ctrl+Shift+F | `fullscreen` mode: search the rendered transcript |
 
 Completion appears as you type, but only where it is meaningful: prose and bare paths never open it (a space does not list the workspace). Typing `/` lists commands with their descriptions; typing `@` completes files and directories from the workspace, including paths with spaces through the quoted `@"..."` form. `Tab` accepts the highlighted entry.
+
+### Bash mode
+
+Press `!` on an empty `dsh>` prompt to switch to `!>`: the command runs directly in the Session's working directory with full host access, streams into a `$ <command>` transcript card, and queues its output into the agent's context for the next turn without immediately waking the model. Press `!` a second time on an empty `!>` prompt to switch to `!!>` (`local`), which runs and renders identically without adding anything to the agent's context. Press `Backspace` on an empty prompt to step back (`!!>` → `!>` → `dsh>`), or `Esc` to cancel Bash mode (or terminate a running `!` / `!!` command) and return to `dsh>`.
 
 ### Steering and the queue
 

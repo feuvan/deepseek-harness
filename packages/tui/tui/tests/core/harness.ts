@@ -82,6 +82,8 @@ export interface AgentDouble {
   readonly followups: string[]
   /** Steering deliveries, in call order. */
   readonly steered: string[]
+  /** Context messages injected via `agent.inject(...)`, in call order. */
+  readonly injected: UserMessage[]
   /** Identities removed from the next-turn queue. */
   readonly removed: string[]
   /** Cancellation causes received, in call order. */
@@ -102,6 +104,7 @@ export function agentDouble(options: AgentDoubleOptions): AgentDouble {
   const received: string[] = []
   const followups: string[] = []
   const steered: string[] = []
+  const injected: UserMessage[] = []
   const removed: string[] = []
   const cancels: string[] = []
   let modelSelection: ModelSelection | undefined
@@ -138,7 +141,7 @@ export function agentDouble(options: AgentDoubleOptions): AgentDouble {
     send: (message) => { received.push(messageText(message)) },
     followup: (message) => { received.push(messageText(message)); followups.push(messageText(message)) },
     steer: (message) => { received.push(messageText(message)); steered.push(messageText(message)) },
-    inject: () => {},
+    inject: (message) => { injected.push(message) },
   }
   onTestFinished(async () => { await ctx.fiber.dispose() })
   return {
@@ -146,6 +149,7 @@ export function agentDouble(options: AgentDoubleOptions): AgentDouble {
     received,
     followups,
     steered,
+    injected,
     removed,
     cancels,
     setStatus(next) { status = next },

@@ -9,17 +9,18 @@
 import { Container, type MarkdownTheme } from '@earendil-works/pi-tui'
 import type { Agent, AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 import { joinAssistantStreamText } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, UserMessage } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, MessageId, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type {} from '@deepseek-ai/dsh-user-questions'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { parseBashContextMessage, type BashMode, type UserBashCardSink } from './bash-mode.ts'
 import { copy } from './copy.ts'
 import { reasoningPreviewLines, type ReasoningVisibility } from './reasoning.ts'
 import { nextCardMode, type CardMode } from './cards.ts'
-import { AssistantBlock, CommandBlock, NoticeBlock, ToolCardBlock, UserMessageBlock, type BlockContext } from './components/blocks.ts'
+import { AssistantBlock, CommandBlock, NoticeBlock, ToolCardBlock, UserBashBlock, UserMessageBlock, type BlockContext } from './components/blocks.ts'
 import type { Palette } from './palette.ts'
 
 /** Values the transcript needs from the terminal application. */
@@ -74,18 +75,22 @@ interface PendingTool {
   readonly name: string
 }
 
+/** Any block component hosted directly in the ordered transcript container. */
+type TranscriptBlock = UserMessageBlock | AssistantBlock | NoticeBlock | CommandBlock | ToolCardBlock | UserBashBlock
+
 /** Ordered transcript blocks with durable-event folding and windowing. */
 export class TerminalTranscript {
   /** The component the scroll view hosts. */
   readonly component = new Container()
   private readonly deps: TerminalTranscriptDeps
   private readonly context: BlockContext
-  private readonly blocks: (UserMessageBlock | AssistantBlock | NoticeBlock | CommandBlock | ToolCardBlock)[] = []
+  private readonly blocks: TranscriptBlock[] = []
   private windowStart = 0
   private renderWidth = 80
   private readonly pendingAssistants = new Map<string, PendingAssistant>()
   private readonly attemptByStep = new Map<string, string>()
   private readonly pendingTools = new Map<string, PendingTool>()
+  private readonly injectedBashMessages = new Set<MessageId>()
   private agent: Agent | undefined
   private mode: CardMode = 'collapsed'
   private level: ReasoningVisibility = 'standard'
@@ -109,6 +114,7 @@ export class TerminalTranscript {
    * @param agent - the presented live root Agent.
    */
   setAgent(agent: Agent): void {
+    this.injectedBashMessages.clear()
     this.agent = agent
   }
 
@@ -188,6 +194,36 @@ export class TerminalTranscript {
    */
   notice(text: string, tone: 'dim' | 'warning' | 'error' | 'success' = 'dim'): void {
     this.appendBlock(new NoticeBlock(text, this.context, tone))
+  }
+
+  /**
+   * Append a live user-initiated `!` or `!!` Bash command block.
+   * @param command - shell command text.
+   * @param mode - `'context'` (`!`) or `'local'` (`!!`).
+   * @returns sink for streaming output updates and final settlement.
+   */
+  appendUserBash(command: string, mode: BashMode): UserBashCardSink {
+    const block = new UserBashBlock(command, mode, this.context)
+    this.appendBlock(block)
+    return {
+      setOutput: (output) => {
+        block.setOutput(output)
+        this.deps.requestRender()
+      },
+      settle: (settled) => {
+        block.settle(settled)
+        this.deps.requestRender()
+      },
+    }
+  }
+
+  /**
+   * Remember an injected `!` Bash `UserMessage` id so the later durable
+   * `user/message` commit does not duplicate the already-rendered Bash block.
+   * @param id - injected message identity.
+   */
+  recordInjectedBashMessage(id: MessageId): void {
+    this.injectedBashMessages.add(id)
   }
 
   /**
@@ -311,6 +347,7 @@ export class TerminalTranscript {
    * @param message - the durable user message.
    */
   private appendUserMessage(message: UserMessage): void {
+    if (this.injectedBashMessages.delete(message.id)) return
     const source = message.source
     if (source.kind === 'model-selection') {
       const text = textOf(message.content)
@@ -320,6 +357,13 @@ export class TerminalTranscript {
     if (source.kind !== 'user' && source.kind !== 'user-question-reply') return
     const text = textOf(message.content)
     if (text === '') return
+    const replayedBash = source.kind === 'user' ? parseBashContextMessage(text) : undefined
+    if (replayedBash !== undefined) {
+      const block = new UserBashBlock(replayedBash.command, replayedBash.mode, this.context)
+      block.settle(replayedBash)
+      this.appendBlock(block)
+      return
+    }
     this.appendBlock(new UserMessageBlock(text, this.context))
   }
 
@@ -498,7 +542,7 @@ export class TerminalTranscript {
    * Append one block and trim the active scroll window.
    * @param block - the block component.
    */
-  private appendBlock(block: UserMessageBlock | AssistantBlock | NoticeBlock | CommandBlock | ToolCardBlock): void {
+  private appendBlock(block: TranscriptBlock): void {
     this.blocks.push(block)
     this.component.addChild(block)
     while (this.blocks.length - this.windowStart > this.deps.windowBlocks) {
@@ -514,7 +558,7 @@ export class TerminalTranscript {
    * Remove one block from the render tree and the ordered list.
    * @param block - the block to remove.
    */
-  private removeBlock(block: UserMessageBlock | AssistantBlock | NoticeBlock | CommandBlock | ToolCardBlock): void {
+  private removeBlock(block: TranscriptBlock): void {
     const index = this.blocks.indexOf(block)
     if (index === -1) return
     if (index >= this.windowStart) this.component.removeChild(block)

@@ -48,6 +48,14 @@ export class PromptEditor extends Editor {
   }
 
   /**
+   * Replace the border style callback inherited from the underlying editor.
+   * @param borderColor - function styling border characters.
+   */
+  setBorderColor(borderColor: (text: string) => string): void {
+    this.borderColor = borderColor
+  }
+
+  /**
    * Render the editor with the prompt on its first content line.
    * @param width - available terminal columns.
    * @returns the editor frame without its top border.
