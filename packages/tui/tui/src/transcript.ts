@@ -95,6 +95,8 @@ export class TerminalTranscript {
   private mode: CardMode = 'collapsed'
   private level: ReasoningVisibility = 'standard'
   private turnStart: number | undefined
+  private batchDepth = 0
+  private batchRenderPending = false
 
   /**
    * @param deps - terminal values and tool lookup.
@@ -126,6 +128,32 @@ export class TerminalTranscript {
     return this.turnStart
   }
 
+  /**
+   * Coalesce render requests emitted inside `run` into at most one request when
+   * the outermost batch completes.
+   * @param run - synchronous transcript update sequence.
+   */
+  batch(run: () => void): void {
+    this.batchDepth += 1
+    try {
+      run()
+    } finally {
+      this.batchDepth -= 1
+      if (this.batchDepth === 0 && this.batchRenderPending) {
+        this.batchRenderPending = false
+        this.deps.requestRender()
+      }
+    }
+  }
+
+  private requestRender(): void {
+    if (this.batchDepth > 0) {
+      this.batchRenderPending = true
+      return
+    }
+    this.deps.requestRender()
+  }
+
   /** Remove every rendered block and pending pairing. */
   clear(): void {
     this.blocks.length = 0
@@ -135,7 +163,7 @@ export class TerminalTranscript {
     this.pendingTools.clear()
     this.turnStart = undefined
     this.component.clear()
-    this.deps.requestRender()
+    this.requestRender()
   }
 
   /**
@@ -146,7 +174,7 @@ export class TerminalTranscript {
     this.deps.previewLines = lines
     this.context.previewLines = lines
     for (const block of this.blocks) block.invalidate()
-    this.deps.requestRender()
+    this.requestRender()
   }
 
   /**
@@ -161,7 +189,7 @@ export class TerminalTranscript {
       if (removed !== undefined) this.component.removeChild(removed)
       this.windowStart += 1
     }
-    this.deps.requestRender()
+    this.requestRender()
   }
 
   /** Cycle the global card mode: collapsed → expanded → hidden. */
@@ -184,7 +212,7 @@ export class TerminalTranscript {
   setCardsMode(mode: CardMode): void {
     this.mode = mode
     for (const block of this.blocks) block.invalidate()
-    this.deps.requestRender()
+    this.requestRender()
   }
 
   /**
@@ -208,11 +236,11 @@ export class TerminalTranscript {
     return {
       setOutput: (output) => {
         block.setOutput(output)
-        this.deps.requestRender()
+        this.requestRender()
       },
       settle: (settled) => {
         block.settle(settled)
-        this.deps.requestRender()
+        this.requestRender()
       },
     }
   }
@@ -243,7 +271,7 @@ export class TerminalTranscript {
     for (const block of this.blocks) {
       if (block instanceof AssistantBlock) block.setReasoningPreview(reasoningPreviewLines(this.level))
     }
-    this.deps.requestRender()
+    this.requestRender()
   }
 
   /**
@@ -273,12 +301,12 @@ export class TerminalTranscript {
       case 'command/done': {
         const block = this.blocks.findLast(item => item instanceof CommandBlock)
         block?.setResult(event.data.kind, event.data.text)
-        this.deps.requestRender()
+        this.requestRender()
         break
       }
       case 'turn/start':
         this.turnStart = Date.now()
-        this.deps.requestRender()
+        this.requestRender()
         break
       case 'turn/end':
         this.turnStart = undefined
@@ -328,7 +356,7 @@ export class TerminalTranscript {
         pending.reasoning += frame.chunk.text
         pending.block.setReasoning(pending.reasoning)
       }
-      this.deps.requestRender()
+      this.requestRender()
       return
     }
     if (frame.outcome.kind === 'abandoned') this.dropPendingAttempt(attemptId)
@@ -439,7 +467,7 @@ export class TerminalTranscript {
       return
     }
     pending.block.setResult(result, data.message.content, data.message.isError === true, errorText)
-    this.deps.requestRender()
+    this.requestRender()
   }
 
   /**
@@ -449,7 +477,7 @@ export class TerminalTranscript {
   private appendTurnEnd(reason: TurnEndReason): void {
     switch (reason.kind) {
       case 'completed':
-        this.deps.requestRender()
+        this.requestRender()
         return
       case 'aborted':
         this.appendBlock(new NoticeBlock(`Turn ended: aborted (${reason.reason.kind}).`, this.context, 'warning'))
@@ -534,7 +562,7 @@ export class TerminalTranscript {
     const lines = added.reduce((total, block) => total + block.render(this.renderWidth).length, 0)
     this.component.children.unshift(...added)
     this.windowStart = start
-    this.deps.requestRender()
+    this.requestRender()
     return lines
   }
 
@@ -551,7 +579,7 @@ export class TerminalTranscript {
       if (removed !== undefined) this.component.removeChild(removed)
       this.windowStart += 1
     }
-    this.deps.requestRender()
+    this.requestRender()
   }
 
   /**
@@ -564,7 +592,7 @@ export class TerminalTranscript {
     if (index >= this.windowStart) this.component.removeChild(block)
     else this.windowStart -= 1
     this.blocks.splice(index, 1)
-    this.deps.requestRender()
+    this.requestRender()
   }
 }
 

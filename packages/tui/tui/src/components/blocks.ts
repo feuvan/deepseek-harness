@@ -44,24 +44,95 @@ function wrapPlain(text: string, width: number): string[] {
   return wrapTextWithAnsi(displayText(text), Math.max(1, width))
 }
 
+/** Whether every character is single-column printable ASCII (`0x20..0x7e`). */
+function isPrintableAscii(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    if (code < 0x20 || code > 0x7e) return false
+  }
+  return true
+}
+
+/** Bounded line accumulator retaining visible preview rows while counting total rows up to `maxCount`. */
+interface BodyCollector {
+  readonly visible: string[]
+  readonly visibleLimit: number
+  readonly maxCount: number
+  count: number
+}
+
+/** Append one rendered line to `collector` while respecting `visibleLimit` and `maxCount`. */
+function pushBodyLine(collector: BodyCollector, line: string): void {
+  if (collector.count >= collector.maxCount) return
+  if (collector.visible.length < collector.visibleLimit) collector.visible.push(line)
+  collector.count += 1
+}
+
 /**
- * Render harness content blocks as plain terminal lines.
+ * Wrap untrusted plain text into `collector`, skipping string allocation on
+ * hidden lines once `visibleLimit` is satisfied.
+ */
+function collectWrappedPlain(text: string, width: number, collector: BodyCollector): void {
+  const clamped = Math.max(1, width)
+  let start = 0
+  while (collector.count < collector.maxCount) {
+    const newline = text.indexOf('\n', start)
+    const rawLine = newline === -1 ? text.slice(start) : text.slice(start, newline)
+    const escaped = displayText(rawLine)
+    if (collector.visible.length < collector.visibleLimit) {
+      const wrapped = escaped === '' ? [''] : wrapTextWithAnsi(escaped, clamped)
+      for (const line of wrapped) pushBodyLine(collector, line)
+    } else if (escaped.length <= clamped && isPrintableAscii(escaped)) {
+      collector.count += 1
+    } else {
+      const wrappedCount = wrapTextWithAnsi(escaped, clamped).length
+      collector.count = Math.min(collector.maxCount, collector.count + wrappedCount)
+    }
+    if (newline === -1) break
+    start = newline + 1
+  }
+}
+
+/**
+ * Collect non-wrapping `\n`-delimited lines into `collector`, counting hidden
+ * lines past `visibleLimit` without slicing or truncating them.
+ */
+function collectTruncatedLines(
+  text: string,
+  collector: BodyCollector,
+  renderLine: (rawLine: string) => string,
+): void {
+  let start = 0
+  while (collector.count < collector.maxCount) {
+    const newline = text.indexOf('\n', start)
+    if (collector.visible.length < collector.visibleLimit) {
+      const rawLine = newline === -1 ? text.slice(start) : text.slice(start, newline)
+      pushBodyLine(collector, renderLine(rawLine))
+    } else {
+      collector.count += 1
+    }
+    if (newline === -1) break
+    start = newline + 1
+  }
+}
+
+/**
+ * Render harness content blocks into `collector` as plain terminal lines.
  * @param content - model or tool content blocks.
  * @param width - available terminal columns.
- * @returns one entry per rendered line; unsupported block kinds are skipped.
+ * @param collector - bounded visible-line and count accumulator.
  */
-function contentLines(content: readonly ContentBlock[], width: number): string[] {
-  const lines: string[] = []
+function collectContentLines(content: readonly ContentBlock[], width: number, collector: BodyCollector): void {
   for (const block of content) {
     switch (block.type) {
       case 'text':
-        lines.push(...wrapPlain(block.text, width))
+        collectWrappedPlain(block.text, width, collector)
         break
       case 'image':
-        lines.push(`[image ${block.attachment.mediaType}]`)
+        pushBodyLine(collector, `[image ${block.attachment.mediaType}]`)
         break
       case 'file':
-        lines.push(`[file ${block.attachment.name}]`)
+        pushBodyLine(collector, `[file ${block.attachment.name}]`)
         break
       default:
         // Merge-extensible content kinds unknown to this terminal are omitted
@@ -69,13 +140,13 @@ function contentLines(content: readonly ContentBlock[], width: number): string[]
         break
     }
   }
-  return lines
 }
 
 /** One user-authored prompt line block. */
 export class UserMessageBlock implements Component {
   private readonly text: string
   private readonly context: BlockContext
+  private linesCache: { width: number; lines: string[] } | undefined
 
   /**
    * @param text - the user message text.
@@ -92,16 +163,21 @@ export class UserMessageBlock implements Component {
    * @returns the styled lines.
    */
   render(width: number): string[] {
+    const cached = this.linesCache
+    if (cached !== undefined && cached.width === width) return cached.lines
     const marker = `${this.context.palette.prompt(copy.notice.user)} `
     const indent = ' '.repeat(visibleWidth(marker))
     const body = wrapPlain(this.text, Math.max(1, width - visibleWidth(marker)))
     /* v8 ignore next -- wrapTextWithAnsi always returns at least one line for a string body */
-    if (body.length === 0) return [marker]
-    return body.map((line, index) => (index === 0 ? marker : indent) + line)
+    const lines = body.length === 0 ? [marker] : body.map((line, index) => (index === 0 ? marker : indent) + line)
+    this.linesCache = { width, lines }
+    return lines
   }
 
-  /** No cached state exists, so nothing must be invalidated. */
-  invalidate(): void {}
+  /** Drop cached lines when layout or style state changes. */
+  invalidate(): void {
+    this.linesCache = undefined
+  }
 }
 
 /** One streamed or settled assistant response block. */
@@ -109,6 +185,8 @@ export class AssistantBlock implements Component {
   private text = ''
   private reasoning = ''
   private reasoningPreview = 4
+  private markdownDirty = false
+  private linesCache: { width: number; lines: string[] } | undefined
   private readonly context: BlockContext
   private readonly markdown: Markdown
 
@@ -126,7 +204,8 @@ export class AssistantBlock implements Component {
    */
   setText(text: string): void {
     this.text = text
-    this.markdown.setText(displayText(text))
+    this.markdownDirty = true
+    this.linesCache = undefined
   }
 
   /**
@@ -135,6 +214,7 @@ export class AssistantBlock implements Component {
    */
   setReasoning(text: string): void {
     this.reasoning = text
+    this.linesCache = undefined
   }
 
   /**
@@ -143,6 +223,7 @@ export class AssistantBlock implements Component {
    */
   setReasoningPreview(lines: number): void {
     this.reasoningPreview = lines
+    this.linesCache = undefined
   }
 
   /**
@@ -159,27 +240,38 @@ export class AssistantBlock implements Component {
    * @returns the styled lines.
    */
   render(width: number): string[] {
+    const cached = this.linesCache
+    if (cached !== undefined && cached.width === width) return cached.lines
+    if (this.markdownDirty) {
+      this.markdown.setText(displayText(this.text))
+      this.markdownDirty = false
+    }
     const lines: string[] = []
     if (this.reasoningPreview > 0 && this.reasoning !== '') {
       const palette = this.context.palette
-      const wrapped = wrapTextWithAnsi(
-        palette.dim(palette.italic(displayText(this.reasoning))),
-        Math.max(1, width - 2),
-      )
-      const shown = Number.isFinite(this.reasoningPreview) ? wrapped.slice(0, this.reasoningPreview) : wrapped
-      lines.push(...shown.map(line => `  ${line}`))
-      if (shown.length < wrapped.length) {
-        lines.push(palette.dim(`  ${copy.notice.hiddenLines(wrapped.length - shown.length)}`))
+      const reasoningWidth = Math.max(1, width - 2)
+      const collector: BodyCollector = {
+        visible: [],
+        visibleLimit: this.reasoningPreview,
+        maxCount: Number.MAX_SAFE_INTEGER,
+        count: 0,
+      }
+      collectWrappedPlain(this.reasoning, reasoningWidth, collector)
+      for (const line of collector.visible) lines.push(`  ${palette.dim(palette.italic(line))}`)
+      if (collector.visible.length < collector.count) {
+        lines.push(palette.dim(`  ${copy.notice.hiddenLines(collector.count - collector.visible.length)}`))
       }
       lines.push('')
     }
     lines.push(...this.markdown.render(width))
+    this.linesCache = { width, lines }
     return lines
   }
 
   /** Drop cached renderer state after a theme change. */
   invalidate(): void {
     this.markdown.invalidate()
+    this.linesCache = undefined
   }
 }
 
@@ -188,6 +280,7 @@ export class NoticeBlock implements Component {
   private readonly text: string
   private readonly context: BlockContext
   private readonly tone: 'dim' | 'warning' | 'error' | 'success'
+  private linesCache: { width: number; lines: string[] } | undefined
 
   /**
    * @param text - the notice text, already plain.
@@ -206,11 +299,17 @@ export class NoticeBlock implements Component {
    * @returns the styled lines.
    */
   render(width: number): string[] {
-    return wrapPlain(this.text, width).map(line => this.context.palette[this.tone](line))
+    const cached = this.linesCache
+    if (cached !== undefined && cached.width === width) return cached.lines
+    const lines = wrapPlain(this.text, width).map(line => this.context.palette[this.tone](line))
+    this.linesCache = { width, lines }
+    return lines
   }
 
-  /** No cached state exists, so nothing must be invalidated. */
-  invalidate(): void {}
+  /** Drop cached lines when layout or style state changes. */
+  invalidate(): void {
+    this.linesCache = undefined
+  }
 }
 
 /** One command invocation and its recorded outcome. */
@@ -218,6 +317,7 @@ export class CommandBlock implements Component {
   private readonly header: readonly string[]
   private result: { kind: 'success' | 'error'; text: string | undefined } | undefined
   private readonly context: BlockContext
+  private linesCache: { width: number; lines: string[] } | undefined
 
   /**
    * @param name - the command name without its slash.
@@ -237,6 +337,7 @@ export class CommandBlock implements Component {
    */
   setResult(kind: 'success' | 'error', text: string | undefined): void {
     this.result = { kind, text }
+    this.linesCache = undefined
   }
 
   /**
@@ -245,6 +346,8 @@ export class CommandBlock implements Component {
    * @returns the styled lines.
    */
   render(width: number): string[] {
+    const cached = this.linesCache
+    if (cached !== undefined && cached.width === width) return cached.lines
     const lines = this.header.map(line => truncateToWidth(line, width))
     if (this.result?.text !== undefined && this.result.text.trim() !== '') {
       const tone = this.result.kind === 'error' ? 'error' : 'dim'
@@ -252,11 +355,14 @@ export class CommandBlock implements Component {
         lines.push(`  ${this.context.palette[tone](line)}`)
       }
     }
+    this.linesCache = { width, lines }
     return lines
   }
 
-  /** No cached state exists, so nothing must be invalidated. */
-  invalidate(): void {}
+  /** Drop cached lines when layout or style state changes. */
+  invalidate(): void {
+    this.linesCache = undefined
+  }
 }
 
 /** One user-initiated `!` or `!!` shell command and its live or settled output. */
@@ -451,12 +557,11 @@ export class ToolCardBlock implements Component {
     const title = this.title()
     const header = `${glyph} ${copy.card.tool} / ${displayText(this.name)}${title === undefined ? '' : ` · ${displayText(title)}`}`
     const lines = [palette[tone](truncateToWidth(header, width))]
-    const body = this.body(width)
-    if (body.length === 0) return lines
-    const visible = mode === 'expanded' ? body : body.slice(0, this.context.previewLines)
-    for (const line of visible) lines.push(`  ${palette.dim(line)}`)
-    if (visible.length < body.length) {
-      lines.push(`  ${palette.dim(copy.notice.hiddenLines(body.length - visible.length))}`)
+    const collector = this.body(width, mode === 'expanded' ? MAX_BODY_LINES : this.context.previewLines)
+    if (collector.count === 0) return lines
+    for (const line of collector.visible) lines.push(`  ${palette.dim(line)}`)
+    if (collector.visible.length < collector.count) {
+      lines.push(`  ${palette.dim(copy.notice.hiddenLines(collector.count - collector.visible.length))}`)
     }
     return lines
   }
@@ -466,13 +571,17 @@ export class ToolCardBlock implements Component {
     return this.call?.title
   }
 
-  private body(width: number): string[] {
+  private body(width: number, visibleLimit: number): BodyCollector {
     const palette = this.context.palette
     const inner = Math.max(1, width - 2)
-    const lines: string[] = []
+    const collector: BodyCollector = {
+      visible: [],
+      visibleLimit,
+      maxCount: MAX_BODY_LINES,
+      count: 0,
+    }
     const push = (text: string): void => {
-      if (lines.length >= MAX_BODY_LINES) return
-      lines.push(...wrapPlain(text, inner))
+      collectWrappedPlain(text, inner, collector)
     }
 
     if (this.call?.card === 'terminal') {
@@ -480,51 +589,33 @@ export class ToolCardBlock implements Component {
       if (this.call.description !== undefined) push(displayText(this.call.description))
       if (this.call.cwd !== undefined) push(displayText(this.call.cwd))
     } else if (this.call?.card === 'diff') {
-      lines.push(...this.diffLines(this.call.diffs, inner))
+      this.collectDiffLines(this.call.diffs, inner, collector)
     } else if (this.call?.card === 'generic') {
       if (this.call.rawInput !== undefined) push(formatValue(this.call.rawInput))
-      if (this.call.content !== undefined) {
-        for (const line of contentLines(this.call.content, inner)) {
-          if (lines.length >= MAX_BODY_LINES) break
-          lines.push(line)
-        }
-      }
+      if (this.call.content !== undefined) collectContentLines(this.call.content, inner, collector)
     }
 
     if (this.result === undefined) {
       if (this.errorText !== undefined) push(displayText(this.errorText))
-      return lines
+      return collector
     }
 
     switch (this.result.card) {
       case 'terminal':
         if (this.result.output !== undefined && this.result.output !== '') {
-          for (const line of displayText(this.result.output).split('\n')) {
-            if (lines.length >= MAX_BODY_LINES) break
-            lines.push(truncateToWidth(line, inner))
-          }
+          collectTruncatedLines(this.result.output, collector, line => truncateToWidth(displayText(line), inner))
         }
         if (this.result.exitCode !== undefined && this.result.exitCode !== 0) {
-          lines.push(palette.warning(`[exit ${this.result.exitCode}]`))
+          pushBodyLine(collector, palette.warning(`[exit ${this.result.exitCode}]`))
         } else if (this.result.signal !== undefined) {
-          lines.push(palette.warning(`[${this.result.signal}]`))
+          pushBodyLine(collector, palette.warning(`[${this.result.signal}]`))
         }
         break
       case 'diff':
-        lines.push(...this.diffLines(this.result.diffs, inner))
+        this.collectDiffLines(this.result.diffs, inner, collector)
         break
       case 'generic':
-        if (this.result.content !== undefined) {
-          for (const line of contentLines(this.result.content, inner)) {
-            if (lines.length >= MAX_BODY_LINES) break
-            lines.push(line)
-          }
-        } else {
-          for (const line of contentLines(this.rawResult, inner)) {
-            if (lines.length >= MAX_BODY_LINES) break
-            lines.push(line)
-          }
-        }
+        collectContentLines(this.result.content ?? this.rawResult, inner, collector)
         break
       case 'search':
       case 'read':
@@ -532,26 +623,22 @@ export class ToolCardBlock implements Component {
       default:
         // This terminal renders no specialized card for these views and falls
         // back to the model-facing result content.
-        for (const line of contentLines(this.rawResult, inner)) {
-          if (lines.length >= MAX_BODY_LINES) break
-          lines.push(line)
-        }
+        collectContentLines(this.rawResult, inner, collector)
         break
     }
     if (this.errorText !== undefined) push(displayText(this.errorText))
-    return lines
+    return collector
   }
 
-  private diffLines(diffs: readonly FileDiff[], width: number): string[] {
+  private collectDiffLines(diffs: readonly FileDiff[], width: number, collector: BodyCollector): void {
     const palette = this.context.palette
-    const lines: string[] = []
     for (const diff of diffs) {
-      lines.push(palette.bold(truncateToWidth(displayText(diff.path), width)))
+      pushBodyLine(collector, palette.bold(truncateToWidth(displayText(diff.path), width)))
       const changes = diff.oldText === null
         ? [{ added: true, removed: false, value: diff.newText }]
         : diffLines(diff.oldText, diff.newText)
       for (const change of changes) {
-        if (lines.length >= MAX_BODY_LINES) break
+        if (collector.count >= collector.maxCount) break
         let prefix = ' '
         let tone: (text: string) => string = text => palette.dim(text)
         if (change.added) {
@@ -562,14 +649,9 @@ export class ToolCardBlock implements Component {
           tone = text => palette.diffRemove(text)
         }
         const body = change.value.endsWith('\n') ? change.value.slice(0, -1) : change.value
-        for (const line of body.split('\n')) {
-          if (lines.length >= MAX_BODY_LINES) break
-          const rendered = `${prefix}${displayText(line)}`
-          lines.push(tone(truncateToWidth(rendered, width)))
-        }
+        collectTruncatedLines(body, collector, line => tone(truncateToWidth(`${prefix}${displayText(line)}`, width)))
       }
     }
-    return lines
   }
 }
 

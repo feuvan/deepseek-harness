@@ -29,13 +29,13 @@ import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import type { Palette } from './palette.ts'
 
-/** Languages the transcript highlights; every other fence renders as plain code. */
+/** Languages the transcript highlights; registered on demand when first requested. */
 const LANGUAGES = {
   bash, c, cpp, csharp, css, diff, go, java, javascript, json, kotlin,
   markdown, python, ruby, rust, sql, swift, typescript, xml, yaml,
 } as const
 
-for (const [name, language] of Object.entries(LANGUAGES)) hljs.registerLanguage(name, language)
+const registeredLanguages = new Set<string>()
 
 /** Common fence aliases mapped onto a registered language. */
 const ALIASES: Readonly<Record<string, keyof typeof LANGUAGES>> = {
@@ -170,6 +170,10 @@ export function createCodeHighlighter(palette: Palette): (code: string, language
     const alias = requested === undefined ? undefined : ALIASES[requested] ?? requested
     if (alias === undefined || !(alias in LANGUAGES)) {
       return code.split('\n').map(line => palette.code(line))
+    }
+    if (!registeredLanguages.has(alias)) {
+      hljs.registerLanguage(alias, LANGUAGES[alias as keyof typeof LANGUAGES])
+      registeredLanguages.add(alias)
     }
     const highlighted = hljs.highlight(code, { language: alias, ignoreIllegals: true })
     return toLines(toRuns(highlighted.value), palette)

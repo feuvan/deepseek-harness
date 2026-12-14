@@ -7,6 +7,8 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionRewindRequest } from '@deepseek-ai/dsh-tui'
 import { Session as ConcreteSession } from '@deepseek-ai/dsh-session-store'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import { apply, inject, name } from '../src/index.ts'
@@ -786,10 +788,11 @@ describe('tui-session', () => {
     })).rejects.toThrow('recorded no agent preset')
 
     // 3. Forked rewind (`boundarySeq !== null`) flushes, forks with `origin: 'rewind'`, clears inbox, and disposes `initial`
+    type Effort = NonNullable<NonNullable<SessionRewindRequest['selection']>['reasoningEffort']>
     const forkedAgent = await rewindService.rewind({
       sourceSessionId: source.id,
       boundarySeq: SessionSeq(5),
-      selection: { provider: 'p2', model: 'm2' },
+      selection: { provider: 'p2', model: 'm2', reasoningEffort: brandString<Effort>('high') },
     })
     expect(forkedAgent.id).toBe(SessionId('session-forked'))
     expect(flushed).toContain(source.id)

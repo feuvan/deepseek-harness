@@ -150,6 +150,22 @@ describe('TerminalTranscript live budgets', () => {
     expect(transcript.stats()).toEqual({ blocks: 2, archived: 1 })
     expect(requestRender).toHaveBeenCalled()
   })
+
+  it('coalesces nested batch updates into a single render request and skips empty batches', () => {
+    const { transcript, requestRender } = transcriptHarness()
+
+    transcript.batch(() => {})
+    expect(requestRender).not.toHaveBeenCalled()
+
+    transcript.batch(() => {
+      transcript.notice('first')
+      transcript.batch(() => {
+        transcript.notice('second')
+      })
+      expect(requestRender).not.toHaveBeenCalled()
+    })
+    expect(requestRender).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('TerminalTranscript.append user messages', () => {

@@ -223,15 +223,16 @@ function inheritedConfig(runtime: Fiber['runtime'] & object, inherited: unknown)
 export class SettingsForms extends Service {
   static inject = ['configEditor', 'profileContext']
   private revisions = new Map<string, { raw: string | undefined; revision: number; ns: SettingsNamespace; autoGenerate: boolean }>()
+  private readonly forms = new WeakMap<z, { readonly form: z | undefined; readonly schemaJson: unknown }>()
   private closed = false
-  private scheduled = false
+  private scheduledMode: 'none' | 'revisions' | 'describe' = 'none'
   private readonly presentations = new Map<Fiber, { auto?: boolean }>()
 
   constructor(private readonly ownerContext: Context) {
     super(ownerContext, 'settings')
     const ctx = ownerContext
     ctx.effect(() => () => { this.closed = true })
-    ctx.on('app-boot/config-reload', () => { this.invalidate() })
+    ctx.on('app-boot/config-reload', () => { this.invalidate('describe') })
     void ctx[Context.root].loader.await().then(() => this.importLegacyDocument()).catch((error: unknown) => { ctx.logger.error(error) })
   }
 
@@ -268,22 +269,70 @@ export class SettingsForms extends Service {
     if (this.presentations.has(fiber)) throw new Error('Settings presentation is already configured for this plugin instance')
     const policy = { ...presentation }
     this.presentations.set(fiber, policy)
-    this.invalidate()
+    this.invalidate('revisions')
     return () => {
       if (this.presentations.get(fiber) !== policy) return
       this.presentations.delete(fiber)
-      this.invalidate()
+      this.invalidate('revisions')
     }
   }
 
-  private invalidate(): void {
-    if (this.scheduled || this.closed) return
-    this.scheduled = true
+  private invalidate(mode: 'revisions' | 'describe'): void {
+    if (this.closed) return
+    const alreadyScheduled = this.scheduledMode !== 'none'
+    if (mode === 'describe' || this.scheduledMode === 'none') this.scheduledMode = mode
+    if (alreadyScheduled) return
     queueMicrotask(() => {
-      this.scheduled = false
+      const nextMode = this.scheduledMode
+      this.scheduledMode = 'none'
       if (this.closed || this.ownerContext.fiber.state !== FiberState.ACTIVE) return
-      try { this.describe() } catch (error) { this.ownerContext.logger.error(error) }
+      try {
+        if (nextMode === 'describe') this.describe()
+        else this.recordRevisions(this.ownerContext.configEditor.entries())
+      } catch (error) {
+        this.ownerContext.logger.error(error)
+      }
     })
+  }
+
+  private cachedForm(schema: z): { readonly form: z | undefined; readonly schemaJson: unknown } {
+    const existing = this.forms.get(schema)
+    if (existing !== undefined) return existing
+    const form = volatileForm(schema)
+    const computed = { form, schemaJson: form === undefined ? undefined : schema.toJSON() }
+    this.forms.set(schema, computed)
+    return computed
+  }
+
+  private recordRevisions(
+    entries: readonly Entry[],
+  ): Map<Entry, { readonly form: z; readonly autoGenerate: boolean; readonly revision: number }> {
+    const active = new Set<string>()
+    const recorded = new Map<Entry, { readonly form: z; readonly autoGenerate: boolean; readonly revision: number }>()
+    for (const entry of entries) {
+      const schema = this.schema(entry)
+      if (schema === undefined || entry.fiber === undefined
+        || entry.fiber.runtime === null || entry.fiber.state !== FiberState.ACTIVE) continue
+      const { form, schemaJson } = this.cachedForm(schema)
+      if (form === undefined) continue
+      active.add(entry.id)
+      const raw = JSON.stringify([entry.fiber.uid, schemaJson, entry.options.config ?? {}])
+      const autoGenerate = this.presentations.get(entry.fiber.ctx.fiber)?.auto ?? true
+      const previous = this.revisions.get(entry.id)
+      const revision = previous === undefined ? 0 : previous.revision + Number(previous.raw !== raw)
+      this.revisions.set(entry.id, { raw, revision, ns: entry.options.id as SettingsNamespace, autoGenerate })
+      if (previous?.raw !== raw || previous.autoGenerate !== autoGenerate) {
+        this.ownerContext.emit('settings/document-updated', entry.options.id as SettingsNamespace, revision)
+      }
+      recorded.set(entry, { form, autoGenerate, revision })
+    }
+    for (const [id, previous] of this.revisions) {
+      if (active.has(id) || previous.raw === undefined) continue
+      const revision = previous.revision + 1
+      this.revisions.set(id, { ...previous, raw: undefined, revision })
+      this.ownerContext.emit('settings/document-updated', previous.ns, revision)
+    }
+    return recorded
   }
 
   /** Whether the active profile accepts form edits. */
@@ -302,22 +351,13 @@ export class SettingsForms extends Service {
    * @returns Forms keyed by unique profile entry ids.
    */
   describe(options?: SettingsDescribeOptions): SettingsDescriptor[] {
-    const active = new Set<string>()
-    const descriptors = this.ownerContext.configEditor.configuration().flatMap(({ entry, inherited, override }) => {
-      const schema = this.schema(entry)
-      if (schema === undefined || entry.fiber === undefined
-        || entry.fiber.runtime === null || entry.fiber.state !== FiberState.ACTIVE) return []
-      const form = volatileForm(schema)
-      if (form === undefined) return []
-      active.add(entry.id)
-      const raw = JSON.stringify([entry.fiber.uid, schema.toJSON(), entry.options.config ?? {}])
-      const autoGenerate = this.presentations.get(entry.fiber.ctx.fiber)?.auto ?? true
-      const previous = this.revisions.get(entry.id)
-      const revision = previous === undefined ? 0 : previous.revision + Number(previous.raw !== raw)
-      this.revisions.set(entry.id, { raw, revision, ns: entry.options.id as SettingsNamespace, autoGenerate })
-      if (previous?.raw !== raw || previous.autoGenerate !== autoGenerate) {
-        this.ownerContext.emit('settings/document-updated', entry.options.id as SettingsNamespace, revision)
-      }
+    const rows = this.ownerContext.configEditor.configuration()
+    const recorded = this.recordRevisions(rows.map(row => row.entry))
+    return rows.flatMap(({ entry, inherited, override }) => {
+      const state = recorded.get(entry)
+      /* v8 ignore next -- recordRevisions only records entries with active fibers and runtimes */
+      if (state === undefined || entry.fiber === undefined || entry.fiber.runtime === null) return []
+      const { form, autoGenerate, revision } = state
       const value = projectForm(form, plainConfig(entry.fiber.effectiveConfig))
       // Inherited layers omit profile fields, so only interpolate and validate them, without the running fiber's config hooks.
       const resolved: unknown = interpolate(entry.fiber.ctx, inherited)
@@ -333,13 +373,6 @@ export class SettingsForms extends Service {
         ...options?.redactSecrets ? { secrets: redacted.secrets } : {},
       }]
     })
-    for (const [id, previous] of this.revisions) {
-      if (active.has(id) || previous.raw === undefined) continue
-      const revision = previous.revision + 1
-      this.revisions.set(id, { ...previous, raw: undefined, revision })
-      this.ownerContext.emit('settings/document-updated', previous.ns, revision)
-    }
-    return descriptors
   }
 
   /** Merge editable fields into an entry's config.

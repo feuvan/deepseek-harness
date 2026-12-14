@@ -401,13 +401,32 @@ it('does not publish a queued form refresh after disposal', async () => {
   const { ctx } = await fixture({ hmr: false })
   ctx.settings.describe()
   const entries = ctx.configEditor.entries()
+  const first = entries.find(row => row.options.id === 'first')!
+  const disposePresentation = first.fiber!.ctx.get('settings')!.configure({ auto: false })
   const settings = entries.find(row => row.options.id === 'settings')!
   const updates: string[] = []
   ctx.on('settings/document-updated', (ns) => { updates.push(ns) })
   ctx.emit('app-boot/config-reload')
   await settings.fiber!.dispose()
+  disposePresentation()
   await Promise.resolve()
   expect(updates).toEqual([])
+})
+
+it('publishes presentation policy changes without rereading disk configuration', async () => {
+  const { ctx } = await fixture({ hmr: false })
+  ctx.settings.describe()
+  const configurationSpy = vi.spyOn(ctx.configEditor, 'configuration')
+  const updates: Array<[string, number]> = []
+  ctx.on('settings/document-updated', (ns, revision) => { updates.push([ns, revision]) })
+  const first = ctx.configEditor.entries().find(entry => entry.options.id === 'first')!
+  const dispose = first.fiber!.ctx.get('settings')!.configure({ auto: false })
+  await Promise.resolve()
+  expect(configurationSpy).not.toHaveBeenCalled()
+  expect(updates).toContainEqual(['first', 0])
+  dispose()
+  await Promise.resolve()
+  expect(configurationSpy).not.toHaveBeenCalled()
 })
 
 it('defaults to automatic pages and applies reversible presentation policy to only the caller instance', async () => {

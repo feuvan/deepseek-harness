@@ -185,7 +185,7 @@ async function rewindOwnedAgent(
     }
     let nextHandle: AgentHandle
     {
-      using observation = await query.observeSession(request.sourceSessionId)
+      using observation = await query.observeSession(request.sourceSessionId, { projectionMode: 'none' })
       assertAdoptable(observation.header, request.sourceSessionId, cwd)
       const presetId = currentPreset(observation.header, await observation.data.readEvents(), request.sourceSessionId)
       if (presetId === undefined) {
@@ -284,9 +284,12 @@ async function start(ctx: Context, config: Config, slot: OwnedAgentSlot): Promis
   if (query === undefined) {
     throw new TuiSessionError('TUI_COMPOSITION_MISSING', 'tui --resume requires the sessionQuery service; dsh-base provides it')
   }
-  using observation = await query.observeSession(resumeSessionId)
-  assertAdoptable(observation.header, resumeSessionId, cwd)
-  const presetId = currentPreset(observation.header, await observation.data.readEvents(), resumeSessionId)
+  let presetId: string | undefined
+  {
+    using observation = await query.observeSession(resumeSessionId, { projectionMode: 'none' })
+    assertAdoptable(observation.header, resumeSessionId, cwd)
+    presetId = currentPreset(observation.header, await observation.data.readEvents(), resumeSessionId)
+  }
   if (presetId === undefined) {
     throw new TuiSessionError(
       'TUI_MISSING_PRESET',
@@ -309,7 +312,7 @@ async function start(ctx: Context, config: Config, slot: OwnedAgentSlot): Promis
   })
   // The observation was a snapshot: another writer may have moved the Session
   // before this process took the write lease.
-  using resumed = await query.observeSession(resumeSessionId)
+  using resumed = await query.observeSession(resumeSessionId, { projectionMode: 'none' })
   assertAdoptable(resumed.header, resumeSessionId, cwd)
   const resumedPreset = currentPreset(resumed.header, await resumed.data.readEvents(), resumeSessionId)
   if (resumedPreset !== presetId) {

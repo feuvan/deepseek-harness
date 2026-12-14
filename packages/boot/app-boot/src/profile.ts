@@ -338,6 +338,91 @@ function readPackageManifest(anchor: string): ProfileManifest {
   return JSON.parse(readFileSync(anchor, 'utf8')) as ProfileManifest
 }
 
+/** Per-resolution lookup memoization; discarded once one resolution finishes. */
+interface ResolutionLookupCache {
+  readonly requires: Map<string, NodeJS.Require>
+  readonly dirEntries: Map<string, ReadonlySet<string> | null>
+  readonly manifestExists: Map<string, boolean>
+  readonly realDirs: Map<string, string>
+  readonly manifests: Map<string, ProfileManifest>
+}
+
+/** Create an isolated lookup cache for one {@link createRuntimeResolution} call. */
+function createResolutionLookupCache(): ResolutionLookupCache {
+  return {
+    requires: new Map(),
+    dirEntries: new Map(),
+    manifestExists: new Map(),
+    realDirs: new Map(),
+    manifests: new Map(),
+  }
+}
+
+/** Canonicalize a module directory using per-traversal memoization when supplied. */
+function cachedRealModuleDirectory(dir: string, cache?: ResolutionLookupCache): string {
+  if (cache === undefined) return realModuleDirectory(dir)
+  const existing = cache.realDirs.get(dir)
+  if (existing !== undefined) return existing
+  const resolved = realModuleDirectory(dir)
+  cache.realDirs.set(dir, resolved)
+  return resolved
+}
+
+/** Read and parse a package manifest using per-traversal memoization when supplied. */
+function cachedPackageManifest(anchor: string, cache?: ResolutionLookupCache): ProfileManifest {
+  if (cache === undefined) return readPackageManifest(anchor)
+  const existing = cache.manifests.get(anchor)
+  if (existing !== undefined) return existing
+  const parsed = readPackageManifest(anchor)
+  cache.manifests.set(anchor, parsed)
+  return parsed
+}
+
+/** Check whether a directory contains a named entry, caching `ENOENT`/`ENOTDIR` misses as `null`. */
+function directoryContainsEntry(dir: string, entry: string, cache: ResolutionLookupCache): boolean | undefined {
+  let entries = cache.dirEntries.get(dir)
+  if (entries === undefined) {
+    try {
+      entries = new Set(readdirSync(dir))
+      cache.dirEntries.set(dir, entries)
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      /* v8 ignore next -- non-missing unreadable ancestor directories fall back to existsSync */
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') return undefined
+      entries = null
+      cache.dirEntries.set(dir, entries)
+    }
+  }
+  return entries !== null && entries.has(entry)
+}
+
+/** Check whether `join(searchPath, packageName, 'package.json')` exists without probing absent ancestor trees. */
+function hasCandidateManifest(searchPath: string, packageName: string, cache?: ResolutionLookupCache): boolean {
+  const candidate = join(searchPath, packageName)
+  if (cache === undefined) return existsSync(join(candidate, 'package.json'))
+  const existing = cache.manifestExists.get(candidate)
+  if (existing !== undefined) return existing
+  if (packageName.startsWith('@')) {
+    const slash = packageName.indexOf('/')
+    /* v8 ignore next -- valid scoped package names contain one slash */
+    if (slash > 0) {
+      const scope = packageName.slice(0, slash)
+      const child = packageName.slice(slash + 1)
+      if (directoryContainsEntry(searchPath, scope, cache) === false
+        || directoryContainsEntry(join(searchPath, scope), child, cache) === false) {
+        cache.manifestExists.set(candidate, false)
+        return false
+      }
+    }
+  } else if (directoryContainsEntry(searchPath, packageName, cache) === false) {
+    cache.manifestExists.set(candidate, false)
+    return false
+  }
+  const found = existsSync(join(candidate, 'package.json'))
+  cache.manifestExists.set(candidate, found)
+  return found
+}
+
 /** Return dependency names that may be imported by a loader-visible plugin. */
 function profileDependencyNames(manifest: ProfileManifest): string[] {
   return [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {}),
@@ -346,7 +431,7 @@ function profileDependencyNames(manifest: ProfileManifest): string[] {
 
 /** Resolve the installation packages that the runtime resolver supplies to every profile. */
 function collectInstallationScopePackages(
-  installAnchor: string, skippedBundles: ReadonlySet<string>,
+  installAnchor: string, skippedBundles: ReadonlySet<string>, cache: ResolutionLookupCache,
 ): {
   packageNames: ReadonlySet<string>
   packageDirs: ReadonlyMap<string, string>
@@ -354,8 +439,8 @@ function collectInstallationScopePackages(
   versions: ReadonlyMap<string, string | undefined>
 } {
   // Real declaring paths keep workspace symlinks under node_modules from disabling tsx path mappings.
-  const canonicalAnchor = join(realModuleDirectory(dirname(installAnchor)), basename(installAnchor))
-  const appManifest = readPackageManifest(canonicalAnchor)
+  const canonicalAnchor = join(cachedRealModuleDirectory(dirname(installAnchor), cache), basename(installAnchor))
+  const appManifest = cachedPackageManifest(canonicalAnchor, cache)
   const links = new Map<string, string>()
   const declarers = new Map<string, string>()
   const versions = new Map<string, string | undefined>()
@@ -370,21 +455,21 @@ function collectInstallationScopePackages(
   // BFS over the resolvable dependency graph; the visited set is the link
   // map itself (first resolution wins, matching Node's own nearest-wins).
   const queue: { anchor: string; manifest: ProfileManifest }[] = [{ anchor: canonicalAnchor, manifest: appManifest }]
-  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+  for (const next of queue) {
     // Peer dependencies participate: Service Definition packages (dsh-subprocess,
     // dsh-compaction, ...) are peers of their implementations, never plain
     // dependencies, yet out-of-tree plugins import them directly.
     /* v8 ignore next -- a real app manifest always declares dependencies */
     for (const dep of profileDependencyNames(next.manifest)) {
       if (links.has(dep)) continue
-      const dir = packageDirFromAnchor(next.anchor, dep)
+      const dir = packageDirFromAnchor(next.anchor, dep, cache)
       // A declared-but-uninstalled dependency cannot be a loader-visible
       // plugin; skip it rather than fail the whole boot.
       if (dir === undefined) continue
-      const manifestPath = join(realModuleDirectory(dir), 'package.json')
+      const manifestPath = join(cachedRealModuleDirectory(dir, cache), 'package.json')
       let manifest: ProfileManifest
       try {
-        manifest = skippedBundles.has(dep) ? readProfileManifest('dsh', dir) : readPackageManifest(manifestPath)
+        manifest = skippedBundles.has(dep) ? readProfileManifest('dsh', dir) : cachedPackageManifest(manifestPath, cache)
       } catch (error) {
         if (!skippedBundles.has(dep)) throw error
         continue
@@ -417,19 +502,20 @@ export async function createRuntimeResolution(
   options: RuntimeResolutionOptions,
 ): Promise<ProfileRuntimeResolution> {
   const { installAnchor, profile, home = resolveDshHome() } = options
+  const cache = createResolutionLookupCache()
   const profilesDir = join(home, PROFILES_DIR)
-  const manifest = readOptionalProfileManifest(profile)
+  const manifest = readOptionalProfileManifest(profile, cache)
   const { packageNames, packageDirs, declarers, versions } = collectInstallationScopePackages(
-    installAnchor, new Set(profile?.skippedBundles.map(skipped => skipped.packageName)),
+    installAnchor, new Set(profile?.skippedBundles.map(skipped => skipped.packageName)), cache,
   )
   const profileDeclarers = new Map<string, string>()
   const profileVersions = new Map<string, string | undefined>()
   const localPackageNames = profile === undefined ? [] : installedProfilePackageNames(profile, manifest)
   const profilePackages: ReadonlyMap<string, string> = profile === undefined
     ? new Map<string, string>()
-    : collectProfileScopePackages(profile, packageNames, profileDeclarers, profileVersions)
+    : collectProfileScopePackages(profile, packageNames, profileDeclarers, profileVersions, cache)
   const linkedRoots = profile === undefined ? [] : linkedProfileRoots(profile, profilesDir)
-  const bundlePlugins = profile === undefined ? { plugins: [], warnings: [] } : mergeBundlePlugins(profile)
+  const bundlePlugins = profile === undefined ? { plugins: [], warnings: [] } : mergeBundlePlugins(profile, cache)
   // The Promise return type is the pre-stable API; construction has no asynchronous step.
   return await Promise.resolve(new ProfileRuntimeResolution({ installAnchor, profileDir: profile?.dir, home }, {
     profilesDir,
@@ -477,11 +563,11 @@ function insertedPackageNames(patches: readonly PatchOptions[]): Set<string> {
  * dependency, is not bound by that bundle: its directory does not say which copy the row uses. No package is looked
  * up, except to describe two layers that bind the same name and declare different ranges for it.
  */
-function mergeBundlePlugins(profile: Profile): { plugins: BundlePlugin[]; warnings: string[] } {
+function mergeBundlePlugins(profile: Profile, cache: ResolutionLookupCache): { plugins: BundlePlugin[]; warnings: string[] } {
   const selected = new Map<string, { layer: ProfileLayer; range: string }>()
   const warnings: string[] = []
   for (const layer of profile.layers) {
-    const manifest = readPackageManifest(join(layer.packageDir, 'package.json'))
+    const manifest = cachedPackageManifest(join(layer.packageDir, 'package.json'), cache)
     const declared = { ...manifest.optionalDependencies, ...manifest.dependencies }
     for (const name of insertedPackageNames(layer.patches)) {
       const range = Object.hasOwn(declared, name) ? declared[name] : undefined
@@ -489,7 +575,7 @@ function mergeBundlePlugins(profile: Profile): { plugins: BundlePlugin[]; warnin
       const first = selected.get(name)
       if (first === undefined) selected.set(name, { layer, range })
       // Bundles that declare the same range are taken to reach the same copy, without reading the disk.
-      else if (first.range !== range) warnings.push(...bundlePluginConflict(name, first.layer, layer))
+      else if (first.range !== range) warnings.push(...bundlePluginConflict(name, first.layer, layer, cache))
     }
   }
   return {
@@ -499,15 +585,15 @@ function mergeBundlePlugins(profile: Profile): { plugins: BundlePlugin[]; warnin
 }
 
 /** Describe two layers that bind one name and reach different copies of the package; none when they agree. */
-function bundlePluginConflict(name: string, first: ProfileLayer, later: ProfileLayer): string[] {
+function bundlePluginConflict(name: string, first: ProfileLayer, later: ProfileLayer, cache: ResolutionLookupCache): string[] {
   const copy = (layer: ProfileLayer): string | undefined => {
-    const dir = packageDirFromAnchor(join(layer.packageDir, 'package.json'), name)
-    return dir === undefined ? undefined : realModuleDirectory(dir)
+    const dir = packageDirFromAnchor(join(layer.packageDir, 'package.json'), name, cache)
+    return dir === undefined ? undefined : cachedRealModuleDirectory(dir, cache)
   }
   const kept = copy(first)
   const other = copy(later)
   if (kept === undefined || other === undefined || kept === other) return []
-  const version = (dir: string): string => String(readPackageManifest(join(dir, 'package.json')).version)
+  const version = (dir: string): string => String(cachedPackageManifest(join(dir, 'package.json'), cache).version)
   return [
     `bundle ${JSON.stringify(later.packageName)} resolves plugin ${JSON.stringify(name)} to ${other} (version ${version(other)}), `
     + `but bundle ${JSON.stringify(first.packageName)} already resolved it to ${kept} (version ${version(kept)}); `
@@ -570,10 +656,10 @@ export class ProfileRuntimeResolution implements RuntimeResolution {
 }
 
 /** Synthetic profiles used by direct callers may have no on-disk manifest. */
-function readOptionalProfileManifest(profile: Profile | undefined): ProfileManifest | undefined {
+function readOptionalProfileManifest(profile: Profile | undefined, cache: ResolutionLookupCache): ProfileManifest | undefined {
   if (profile === undefined) return undefined
   try {
-    return readPackageManifest(join(profile.dir, 'package.json'))
+    return cachedPackageManifest(join(profile.dir, 'package.json'), cache)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
@@ -590,14 +676,15 @@ function installedProfilePackageNames(profile: Profile, manifest: ProfileManifes
 /** Collect the first resolvable package directory for each dependency name. */
 function dependencyClosure(
   anchors: readonly string[], reserved: ReadonlySet<string>,
-  declarers?: Map<string, string>,
-  versions?: Map<string, string | undefined>,
+  declarers: Map<string, string> | undefined,
+  versions: Map<string, string | undefined> | undefined,
+  cache: ResolutionLookupCache,
 ): Map<string, string> {
   const links = new Map<string, string>()
   const visited = new Set(reserved)
   for (const anchor of anchors) {
-    const canonicalAnchor = join(realModuleDirectory(dirname(anchor)), basename(anchor))
-    const manifest = readPackageManifest(canonicalAnchor)
+    const canonicalAnchor = join(cachedRealModuleDirectory(dirname(anchor), cache), basename(anchor))
+    const manifest = cachedPackageManifest(canonicalAnchor, cache)
     /* v8 ignore next -- an installable package manifest always declares its name */
     if (manifest.name === undefined) continue
     if (!visited.has(manifest.name)) {
@@ -607,19 +694,19 @@ function dependencyClosure(
       versions?.set(manifest.name, manifest.version)
     }
     const queue: { anchor: string; manifest: ProfileManifest }[] = [{ anchor: canonicalAnchor, manifest }]
-    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const next of queue) {
       // Service Provider packages commonly expose Service Definitions as peers.
       /* v8 ignore next -- an installable package manifest always declares dependencies or peers */
       for (const dep of profileDependencyNames(next.manifest)) {
         if (visited.has(dep)) continue
-        const dir = packageDirFromAnchor(next.anchor, dep)
+        const dir = packageDirFromAnchor(next.anchor, dep, cache)
         // A declared-but-uninstalled dependency cannot be loader-visible.
         if (dir === undefined) continue
         visited.add(dep)
         links.set(dep, dir)
         declarers?.set(dep, next.anchor)
-        const manifestPath = join(realModuleDirectory(dir), 'package.json')
-        const dependencyManifest = readPackageManifest(manifestPath)
+        const manifestPath = join(cachedRealModuleDirectory(dir, cache), 'package.json')
+        const dependencyManifest = cachedPackageManifest(manifestPath, cache)
         versions?.set(dep, dependencyManifest.version)
         queue.push({ anchor: manifestPath, manifest: dependencyManifest })
       }
@@ -631,13 +718,14 @@ function dependencyClosure(
 /** Collect packages carried by the profile's selected bundles that the installation does not supply. */
 function collectProfileScopePackages(
   profile: Profile, installationPackageNames: ReadonlySet<string>,
-  declarers?: Map<string, string>,
-  versions?: Map<string, string | undefined>,
+  declarers: Map<string, string> | undefined,
+  versions: Map<string, string | undefined> | undefined,
+  cache: ResolutionLookupCache,
 ): Map<string, string> {
   const bundleAnchors = profile.layers
     .filter(layer => !installationPackageNames.has(layer.packageName))
     .map(layer => join(layer.packageDir, 'package.json'))
-  const bundleLinks = dependencyClosure(bundleAnchors, installationPackageNames, declarers, versions)
+  const bundleLinks = dependencyClosure(bundleAnchors, installationPackageNames, declarers, versions, cache)
   for (const layer of profile.layers) bundleLinks.delete(layer.packageName)
   return bundleLinks
 }
@@ -729,12 +817,16 @@ function dropRetiredBundles(dir: string, manifest: ProfileManifest): ProfileMani
  * matches what the Loader would import from the same anchor, and
  * `existsSync` follows the symlinks pnpm's isolated layout uses.
  */
-function packageDirFromAnchor(anchor: string, packageName: string): string | undefined {
+function packageDirFromAnchor(anchor: string, packageName: string, cache?: ResolutionLookupCache): string | undefined {
+  let req = cache?.requires.get(anchor)
+  if (req === undefined) {
+    req = createRequire(anchor)
+    cache?.requires.set(anchor, req)
+  }
   // resolve.paths returns null only for builtins, which no bundle name is.
   /* v8 ignore next */
-  for (const searchPath of createRequire(anchor).resolve.paths(packageName) ?? []) {
-    const candidate = join(searchPath, packageName)
-    if (existsSync(join(candidate, 'package.json'))) return candidate
+  for (const searchPath of req.resolve.paths(packageName) ?? []) {
+    if (hasCandidateManifest(searchPath, packageName, cache)) return join(searchPath, packageName)
   }
   return undefined
 }

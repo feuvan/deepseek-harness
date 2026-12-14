@@ -1427,9 +1427,16 @@ export class TerminalApp {
       if (session === agent.session) buffered.push(event)
     })
     try {
-      using observation = await query.observeSession(agent.session.id, { projectionMode: 'all' })
-      for (const event of await observation.data.readEvents()) this.appendEvent(event)
-      for (const event of buffered) this.appendEvent(event)
+      using observation = await query.observeSession(agent.session.id, { projectionMode: 'none' })
+      const events = await observation.data.readEvents()
+      const transcript = this.transcript
+      const replay = (): void => {
+        for (const event of events) this.appendEvent(event)
+        for (const event of buffered) this.appendEvent(event)
+      }
+      /* v8 ignore next -- startTerminal() constructs the transcript before observeHistory() runs */
+      if (transcript === undefined) replay()
+      else transcript.batch(replay)
     } finally {
       stop()
     }
@@ -1893,7 +1900,7 @@ export class TerminalApp {
     }
     this.switchingSessions = true
     try {
-      const observation = await query.observeSession(record.header.id)
+      const observation = await query.observeSession(record.header.id, { projectionMode: 'none' })
       const header = observation.header
       // Release the read lease before any teardown: the launcher disposes the
       // tree that owns the observation once the handoff begins.
@@ -2023,7 +2030,7 @@ export class TerminalApp {
     let checkpoints: readonly RewindCheckpoint[]
     try {
       await this.ctx.sessions.flush(agent.session)
-      using observation = await query.observeSession(agent.session.id)
+      using observation = await query.observeSession(agent.session.id, { projectionMode: 'none' })
       checkpoints = collectRewindCheckpoints(await observation.data.readEvents(), copy.rewind)
     } catch (error: unknown) {
       this.transcript?.notice(copy.rewind.failedNotice(errorMessage(error)))

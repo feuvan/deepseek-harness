@@ -311,15 +311,18 @@ jobs:
               ;;
           esac
 
-          addon_out="native/system/packages/darwin-${CROSS_MACOS_ARCH}/bin/system.node"
+          addon_pkg="native/system/packages/darwin-${CROSS_MACOS_ARCH}"
+          addon_out="${addon_pkg}/bin/system.node"
           mkdir -p "$(dirname "$addon_out")"
           "$zig_dir/zig" cc -target "$zig_target" \
-            -std=c11 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
+            -std=c11 -O2 -Wall -Wextra -Werror -Wno-unused-command-line-argument \
+            -fPIC -fvisibility=hidden \
             -DNAPI_VERSION=8 -I "$node_headers" \
             -bundle -Wl,-undefined,dynamic_lookup \
             -o "$addon_out" \
             native/system/packages/entry/src/flock.c
           /usr/local/bin/rcodesign sign "$addon_out"
+          node native/system/scripts/verify-launcher-binary.mjs "$PWD/$addon_pkg"
           addon_desc="$(file "$addon_out")"
           echo "$addon_desc"
           [[ "$addon_desc" == *"Mach-O 64-bit bundle ${expected_macho}"* ]] || {
@@ -338,9 +341,11 @@ jobs:
           set -euo pipefail
           if [ -n "$CROSS_MACOS_ARCH" ]; then
             pnpm run build --serial
-            # Re-compile the target macOS system.node in case the workspace build only built the Linux host addon
-            addon_out="native/system/packages/darwin-${CROSS_MACOS_ARCH}/bin/system.node"
+            # Re-verify the cross-built target macOS system.node after workspace build
+            addon_pkg="native/system/packages/darwin-${CROSS_MACOS_ARCH}"
+            addon_out="${addon_pkg}/bin/system.node"
             [ -f "$addon_out" ] || { echo "::error::Missing cross-built $addon_out"; exit 1; }
+            node native/system/scripts/verify-launcher-binary.mjs "$PWD/$addon_pkg"
             trap 'git checkout -- scripts/python-runtime-deploy.pnpmfile.mjs' EXIT
             node -e '
               const fs = require("node:fs");
@@ -357,12 +362,12 @@ jobs:
                 + "};\n",
               );
             '
-            pnpm exec tsx scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" --skip-build
+            pnpm exec tsx scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" --compress=Zstd --skip-build
             git checkout -- scripts/python-runtime-deploy.pnpmfile.mjs
             trap - EXIT
             /usr/local/bin/rcodesign sign "dist-exe/deepseek-harness-sdk-runtime-${PLATFORM}"
           else
-            pnpm exec tsx scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" --serial-build
+            pnpm exec tsx scripts/build-exe-for-python-sdk.ts "--targets=${TARGET}" --compress=Zstd --serial-build
           fi
 
       - name: Package and smoke-test dsh-tui archive

@@ -113,10 +113,14 @@ describe('UserMessageBlock', () => {
     expect(lines[0]).toContain('bad\\x00text')
   })
 
-  it('has no cached state to invalidate', () => {
+  it('reuses cached lines at the same width and rebuilds on width change or invalidate', () => {
     const block = new UserMessageBlock('hello', context())
-    expect(() => { block.invalidate() }).not.toThrow()
-    expect(block.render(40)).toHaveLength(1)
+    const first = block.render(40)
+    expect(block.render(40)).toBe(first)
+    expect(block.render(20)).not.toBe(first)
+    block.invalidate()
+    const afterInvalidate = block.render(20)
+    expect(afterInvalidate).toHaveLength(1)
   })
 })
 
@@ -205,11 +209,14 @@ describe('AssistantBlock', () => {
     expect(visible).toContain('reason\\x1b[31m')
   })
 
-  it('drops cached renderer state on invalidate', () => {
+  it('drops cached renderer state on invalidate and reuses cached lines at unchanged width', () => {
     const block = new AssistantBlock(context())
-    block.setReasoning('thought')
+    block.setReasoning('thought\n\n中文长推理行 🚀 中文长推理行')
+    block.setReasoningPreview(2)
     block.setText('answer')
-    block.render(60)
+    const first = block.render(16)
+    expect(block.render(16)).toBe(first)
+    expect(block.render(40)).not.toBe(first)
     block.invalidate()
     const visible = visibleLines(block.render(60)).join('\n')
     expect(visible).toContain('thought')
@@ -248,9 +255,12 @@ describe('NoticeBlock', () => {
     expect(new NoticeBlock('a\u0000b', context()).render(40)).toEqual(['a\\x00b'])
   })
 
-  it('has no cached state to invalidate', () => {
+  it('reuses cached lines at the same width and rebuilds after invalidate', () => {
     const block = new NoticeBlock('note', context())
-    expect(() => { block.invalidate() }).not.toThrow()
+    const first = block.render(40)
+    expect(block.render(40)).toBe(first)
+    expect(block.render(20)).not.toBe(first)
+    block.invalidate()
     expect(block.render(40)).toEqual(['note'])
   })
 })
@@ -303,9 +313,13 @@ describe('CommandBlock', () => {
     expect(lines[1]?.startsWith('  ')).toBe(true)
   })
 
-  it('has no cached state to invalidate', () => {
+  it('reuses cached lines at the same width and rebuilds on width change or invalidate', () => {
     const block = new CommandBlock('help', undefined, context())
-    expect(() => { block.invalidate() }).not.toThrow()
+    const first = block.render(80)
+    expect(block.render(80)).toBe(first)
+    expect(block.render(40)).not.toBe(first)
+    block.invalidate()
+    expect(block.render(80)).toEqual(first)
   })
 })
 
@@ -539,13 +553,28 @@ describe('ToolCardBlock card modes and cache', () => {
     expect(new ToolCardBlock('read', genericCall(), context({ mode: 'hidden' })).render(80)).toEqual([])
   })
 
-  it('collapses the body to the preview budget and reports the hidden lines', () => {
-    const call = genericCall({ content: [textBlock('one\ntwo\nthree')] })
-    const card = new ToolCardBlock('read', call, context({ previewLines: 1 }))
-    const lines = visibleLines(card.render(80))
-    expect(lines).toHaveLength(3)
+  it('collapses wrapped and terminal bodies to the preview budget and counts wrapped hidden lines accurately', () => {
+    const call = genericCall({ content: [textBlock('one\n\n短行\n中文隐藏行 🚀 超宽自动换行文本')] })
+    const card = new ToolCardBlock('read', call, context({ previewLines: 2 }))
+    const lines = visibleLines(card.render(14))
+    expect(lines).toHaveLength(4)
     expect(lines[1]).toBe('  one')
-    expect(lines[2]).toBe(`  ${copy.notice.hiddenLines(2)}`)
+    expect(lines[2]).toBe('  ')
+    expect(lines[3]).toBe(`  ${copy.notice.hiddenLines(4)}`)
+
+    const bashCard = new ToolCardBlock('bash', undefined, context({ previewLines: 1 }))
+    bashCard.setResult({ card: 'terminal', output: 'alpha\nbeta\ngamma', exitCode: 2 }, [], false, undefined)
+    expect(visibleLines(bashCard.render(40))).toEqual([
+      `● ${copy.card.tool} / bash`,
+      '  alpha',
+      `  ${copy.notice.hiddenLines(3)}`,
+    ])
+  })
+
+  it('caps a single line wrapping past MAX_BODY_LINES', () => {
+    const overlong = `${manyLines(3999)}\n${'word '.repeat(30)}`
+    const card = new ToolCardBlock('read', genericCall({ content: [textBlock(overlong)] }), context({ mode: 'expanded' }))
+    expect(card.render(12)).toHaveLength(4001)
   })
 
   it('uses the singular hidden-line notice for one hidden line', () => {
