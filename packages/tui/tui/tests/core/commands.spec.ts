@@ -28,6 +28,7 @@ interface ComposerHarness {
   readonly steerArgs: (string | undefined)[]
   readonly btwArgs: (string | undefined)[]
   readonly presetArgs: (string | undefined)[]
+  readonly newArgs: (string | undefined)[]
   readonly resumeArgs: (string | undefined)[]
   readonly rewindArgs: (string | undefined)[]
   readonly cardArgs: (string | undefined)[]
@@ -69,6 +70,7 @@ async function composerHarness(options: {
   const steerArgs: (string | undefined)[] = []
   const btwArgs: (string | undefined)[] = []
   const presetArgs: (string | undefined)[] = []
+  const newArgs: (string | undefined)[] = []
   const resumeArgs: (string | undefined)[] = []
   const rewindArgs: (string | undefined)[] = []
   const cardArgs: (string | undefined)[] = []
@@ -95,6 +97,7 @@ async function composerHarness(options: {
     update: record('update'),
     plugin: record('plugin'),
     preset: (argument) => { local.push('preset'); presetArgs.push(argument) },
+    newSession: (argument) => { local.push('new'); newArgs.push(argument) },
     sessions: () => { local.push('sessions') },
     resume: (argument) => { local.push('resume'); resumeArgs.push(argument) },
     rewind: (argument) => { local.push('rewind'); rewindArgs.push(argument) },
@@ -123,6 +126,7 @@ async function composerHarness(options: {
     steerArgs,
     btwArgs,
     presetArgs,
+    newArgs,
     resumeArgs,
     rewindArgs,
     cardArgs,
@@ -149,6 +153,7 @@ describe('Composer.submit', () => {
     ['btw', 'btw'],
     ['config', 'config'],
     ['preset', 'preset'],
+    ['new', 'new'],
     ['sessions', 'sessions'],
     ['resume', 'resume'],
     ['rewind', 'rewind'],
@@ -161,6 +166,16 @@ describe('Composer.submit', () => {
 
     expect(harness.local).toEqual([control])
     expect(harness.commands.executed).toEqual([])
+  })
+
+  it('dispatches /new with or without an optional initial prompt', async () => {
+    const harness = await composerHarness()
+
+    harness.composer.submit('/new')
+    harness.composer.submit('/new start fresh task')
+
+    expect(harness.local).toEqual(['new', 'new'])
+    expect(harness.newArgs).toEqual([undefined, 'start fresh task'])
   })
 
   it('dispatches /resume with an exact Session id', async () => {
@@ -443,16 +458,19 @@ describe('Composer.slashCommands', () => {
     const listed = harness.composer.slashCommands()
 
     expect(listed.map(command => command.name)).toEqual([
-      'help', 'status', 'model', 'clear', 'reasoning', 'cards', 'redraw', 'effort', 'permission', 'queue', 'steer', 'btw', 'config', 'login', 'account', 'update', 'plugin', 'preset', 'sessions', 'resume', 'rewind', 'terminal', 'exit', 'quit',
+      'help', 'status', 'model', 'clear', 'reasoning', 'cards', 'redraw', 'effort', 'permission', 'queue', 'steer', 'btw', 'config', 'login', 'account', 'update', 'plugin', 'preset', 'new', 'sessions', 'resume', 'rewind', 'terminal', 'exit', 'quit',
     ])
     expect(listed.every(command => command.description !== undefined && command.description.length > 0)).toBe(true)
   })
 
-  it('hints the exact id argument of /resume', async () => {
+  it('hints the optional prompt argument of /new and exact id argument of /resume', async () => {
     const harness = await composerHarness()
 
+    const newCmd = harness.composer.slashCommands().find(command => command.name === 'new')
     const resume = harness.composer.slashCommands().find(command => command.name === 'resume')
 
+    expect(newCmd).toMatchObject({ name: 'new', argumentHint: '[prompt]' })
+    expect(newCmd).not.toHaveProperty('getArgumentCompletions')
     expect(resume).toMatchObject({ name: 'resume', argumentHint: '<id>' })
     expect(resume).not.toHaveProperty('getArgumentCompletions')
   })
@@ -526,7 +544,7 @@ describe('Composer.statusLines', () => {
         reasoning: () => {}, cards: () => {}, redraw: () => {}, effort: () => {}, permission: () => {},
         queue: () => {}, steer: () => {}, btw: () => {}, config: () => {},
         login: () => {}, account: () => {}, update: () => {}, plugin: () => {},
-        preset: () => {}, sessions: () => {}, resume: () => {}, rewind: () => {}, terminal: () => {}, exit: () => {},
+        preset: () => {}, newSession: () => {}, sessions: () => {}, resume: () => {}, rewind: () => {}, terminal: () => {}, exit: () => {},
       },
       notice: () => {},
       busyEnter: 'queue',
@@ -864,7 +882,7 @@ describe('Composer.statusLines provider fallback', () => {
         reasoning: () => {}, cards: () => {}, redraw: () => {}, effort: () => {}, permission: () => {},
         queue: () => {}, steer: () => {}, btw: () => {}, config: () => {},
         login: () => {}, account: () => {}, update: () => {}, plugin: () => {},
-        preset: () => {}, sessions: () => {}, resume: () => {}, rewind: () => {}, terminal: () => {}, exit: () => {},
+        preset: () => {}, newSession: () => {}, sessions: () => {}, resume: () => {}, rewind: () => {}, terminal: () => {}, exit: () => {},
       },
       notice: () => {},
       busyEnter: 'queue',

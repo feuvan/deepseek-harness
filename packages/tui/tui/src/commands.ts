@@ -54,6 +54,8 @@ export interface LocalCommands {
   config(): void
   /** Choose or switch the agent preset; an absent argument opens the chooser. */
   preset(argument: string | undefined): void | Promise<void>
+  /** Start a fresh top-level Session in place, optionally sending an initial prompt. */
+  newSession(argument: string | undefined): void | Promise<void>
   /** Browse stored Sessions and resume the chosen one. */
   sessions(): void | Promise<void>
   /** Resume a stored Session by id, or browse when no id is given. */
@@ -145,6 +147,7 @@ export class Composer {
       update: { description: copy.commands.update, run: () => { void deps.local.update() } },
       plugin: { description: copy.commands.plugin, run: (argument) => { void deps.local.plugin(argument) } },
       preset: { description: copy.commands.preset, run: (argument) => { void deps.local.preset(argument) } },
+      new: { description: copy.commands.newSession, run: (argument) => { void deps.local.newSession(argument) } },
       sessions: { description: copy.commands.sessions, run: () => { void deps.local.sessions() } },
       resume: { description: copy.commands.resume, run: (argument) => { void deps.local.resume(argument) } },
       rewind: { description: copy.commands.rewind, run: (argument) => { void deps.local.rewind(argument) } },
@@ -284,6 +287,8 @@ export class Composer {
         argument = { argumentHint: '<preset>', getArgumentCompletions: (prefix: string) => this.argumentChoices(() => Promise.resolve(permissions()), prefix) }
       } else if (name === 'resume') {
         argument = { argumentHint: '<id>' }
+      } else if (name === 'new') {
+        argument = { argumentHint: '[prompt]' }
       } else if (name === 'rewind') {
         argument = { argumentHint: '[last|#<turn>]' }
       } else if (name === 'btw') {

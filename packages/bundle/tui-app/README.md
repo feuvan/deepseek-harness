@@ -37,7 +37,7 @@ The first launch initializes the `tui` profile under `$DSH_HOME/profiles/tui` fr
 
 `dsh tui --help` prints the app's own help and exits without claiming the terminal. Non-interactive launches fail before the screen is entered and name `dsh --profile headless "<task>"`.
 
-Inside the terminal, `/sessions` lists stored top-level Sessions (including `origin: 'rewind'` children) and `/resume <id>` re-opens one exact identity; both use the same startup path as `--resume`. `tui-session` also publishes `terminalSessionRewind` so `/rewind` (or double-`Esc`) forks a `rewind` child Session and replaces the owned Agent in place without restarting the process. `tui-startup` publishes `terminalSessionHandoff` when the launcher supplies `ctx.appRelaunch`; the handoff keeps the launcher's profile, patch overlays, and environment, drops the previous `--resume`/`--preset` arguments, and re-executes the same invocation in the target Session's recorded workspace. A launcher without in-place relaunch provides no handoff, and the terminal reports that the Session remains resumable from the command line.
+Inside the terminal, `/sessions` lists stored top-level Sessions (including `origin: 'rewind'` children) and `/resume <id>` re-opens one exact identity; both use the same startup path as `--resume`. `tui-session` also publishes `terminalSessionNew` and `terminalSessionRewind` so `/new [prompt]` starts a fresh top-level Session and `/rewind` (or double-`Esc`) forks a `rewind` child Session, both replacing the owned Agent in place without restarting the process. `tui-startup` publishes `terminalSessionHandoff` when the launcher supplies `ctx.appRelaunch`; the handoff keeps the launcher's profile, patch overlays, and environment, drops the previous `--resume`/`--preset` arguments, and re-executes the same invocation in the target Session's recorded workspace. A launcher without in-place relaunch provides no handoff, and the terminal reports that the Session remains resumable from the command line.
 
 The profile inherits `dsh-base`'s host plane and replaces its agent plane with the same five preset declarations the Web profile ships, so a preset Session created in either surface can be resumed in the other. Only the deployment persona and the terminal rows differ from base.
 
@@ -56,7 +56,7 @@ The patch inserts five surface rows in order. `tui-startup` (the `./startup` ent
 | File | Role |
 |---|---|
 | [`src/startup.ts`](src/startup.ts) | `tui-startup`: `--resume`, `--help`, the `tuiStartup` provider, and the Session handoff |
-| [`src/index.ts`](src/index.ts) | `tui-session`: create, resume, or rewind the presented Agent |
+| [`src/index.ts`](src/index.ts) | `tui-session`: create, resume, start fresh (`/new`), or rewind the presented Agent |
 | [`cordis.patch.yml`](cordis.patch.yml) | The terminal patch over `dsh-base` |
 
 </details>

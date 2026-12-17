@@ -12,6 +12,8 @@ import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
 import { TerminalApp } from '../../src/lifecycle.ts'
 import { SESSION_HANDOFF_SERVICE } from '../../src/handoff.ts'
 import type { SessionHandoff } from '../../src/handoff.ts'
+import { SESSION_NEW_SERVICE } from '../../src/new-session.ts'
+import type { SessionNewRequest } from '../../src/new-session.ts'
 import { AccountLoginError } from '../../src/account-login.ts'
 import type { BusyEnter } from '../../src/config.ts'
 import { TerminalTranscript } from '../../src/transcript.ts'
@@ -7273,5 +7275,101 @@ describe('TerminalApp inline dock reanchor', () => {
       if (previousVisual === undefined) delete process.env.VISUAL
       else process.env.VISUAL = previousVisual
     }
+  })
+
+  it('handles /new and /new <prompt> across busy, unavailable, blank, saved, and failed Session switches', async () => {
+    // 1. Missing terminalSessionNew service reports unavailable
+    const withoutService = await lifecycleHarness()
+    withoutService.start()
+    await withoutService.awaitStarted()
+    submitCommand(withoutService, '/new')
+    await vi.waitFor(() => {
+      expect(withoutService.transcriptText()).toContain(copy.newSession.unavailable)
+    })
+
+    // 2. Busy checks (running turn, active bash command, active /btw side question) and switchingSessions guard
+    const requests: SessionNewRequest[] = []
+    let failSwitch = false
+    let nextIndex = 0
+    const createdAgents: AgentDouble[] = []
+    const harness = await lifecycleHarness({
+      agentOptions: { provider: 'alpha', model: 'm-1' },
+      services: {
+        [SESSION_NEW_SERVICE]: {
+          create: async (request: SessionNewRequest) => {
+            requests.push(request)
+            if (failSwitch) throw new Error('switch boom')
+            nextIndex += 1
+            const nextSession = createSession(harness.ctx, SessionId(`session-new-${String(nextIndex)}`))
+            const nextDouble = agentDouble({
+              session: nextSession,
+              options: { provider: 'alpha', model: 'm-1' },
+            })
+            createdAgents.push(nextDouble)
+            return nextDouble.agent
+          },
+        },
+      },
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    // Ignore duplicate call while switchingSessions is true
+    Reflect.set(harness.app, 'switchingSessions', true)
+    submitCommand(harness, '/new')
+    expect(requests).toHaveLength(0)
+    Reflect.set(harness.app, 'switchingSessions', false)
+
+    // Refuses while a turn is running
+    harness.agent.setStatus('running')
+    submitCommand(harness, '/new')
+    await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.newSession.busy) })
+    harness.agent.setStatus('idle')
+
+    // Refuses while a user bash command is running
+    Reflect.set(harness.app, 'activeBash', { cancel: () => {} })
+    submitCommand(harness, '/new something')
+    expect(requests).toHaveLength(0)
+    Reflect.set(harness.app, 'activeBash', undefined)
+
+    // Refuses while /btw is running
+    const btw = privateValue(harness.app, 'btw') as { isRunning(): boolean }
+    const btwRunning = vi.spyOn(btw, 'isRunning').mockReturnValue(true)
+    submitCommand(harness, '/new something')
+    expect(requests).toHaveLength(0)
+    btwRunning.mockRestore()
+
+    // 3. Blank Session (`lastSeq < 0`) switches to `session-new-1` with `copy.newSession.started`
+    submitCommand(harness, '/new')
+    await vi.waitFor(() => {
+      expect(harness.app.currentAgent()?.session.id).toBe(SessionId('session-new-1'))
+      expect(harness.transcriptText()).toContain(copy.newSession.started)
+    })
+    expect(requests[0]?.sourceSessionId).toBe(SessionId('session-test'))
+    expect(createdAgents[0]?.received).toEqual([])
+
+    // 4. Recorded history (`lastSeq >= 0`) clears old transcript, announces saved `/resume`, and submits `<prompt>`
+    const firstNewAgent = createdAgents[0]
+    if (firstNewAgent === undefined) throw new Error('expected first replacement Agent')
+    harness.ctx.emit('session/event', firstNewAgent.agent.session, userMessage(0, 'old conversation message'))
+    await vi.waitFor(() => {
+      expect(harness.transcriptText()).toContain('old conversation message')
+    })
+
+    submitCommand(harness, '/new   start fresh task  ')
+    await vi.waitFor(() => {
+      expect(harness.app.currentAgent()?.session.id).toBe(SessionId('session-new-2'))
+      expect(harness.transcriptText()).toContain(copy.newSession.startedSaved('session-new-1'))
+      expect(createdAgents[1]?.received).toEqual(['start fresh task'])
+    })
+    expect(harness.transcriptText()).not.toContain('old conversation message')
+
+    // 5. Failed switch surfaces `copy.newSession.failedNotice` and does not submit the prompt
+    failSwitch = true
+    submitCommand(harness, '/new should not send')
+    await vi.waitFor(() => {
+      expect(harness.transcriptText()).toContain(copy.newSession.failedNotice('switch boom'))
+    })
+    expect(createdAgents[1]?.received).toEqual(['start fresh task'])
   })
 })

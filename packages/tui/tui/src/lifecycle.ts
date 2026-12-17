@@ -84,6 +84,7 @@ import {
 } from './bash-mode.ts'
 import { BtwController } from './btw.ts'
 import { BtwCard } from './components/btw-card.ts'
+import { SESSION_NEW_SERVICE } from './new-session.ts'
 import {
   SESSION_REWIND_SERVICE,
   collectRewindCheckpoints,
@@ -1123,6 +1124,7 @@ export class TerminalApp {
         update: () => { void this.showUpdate() },
         plugin: (argument) => { void this.pluginCommand(argument) },
         preset: (argument) => { void this.pickPreset(argument) },
+        newSession: (argument) => { void this.newSessionCommand(argument) },
         sessions: () => { void this.openSessionsPanel() },
         resume: (argument) => { void this.resumeCommand(argument) },
         rewind: (argument) => { void this.rewindCommand(argument) },
@@ -2218,6 +2220,81 @@ export class TerminalApp {
     } finally {
       /* v8 ignore next -- terminal teardown during an in-flight rewind leaves switchingSessions inert */
       if (!this.disposed) this.switchingSessions = false
+    }
+  }
+
+  /**
+   * Start a fresh top-level Session in place (`/new [prompt]`): flush and save
+   * the current Session, reset conversation and ephemeral UI state, clear and
+   * re-anchor the screen, and submit an optional initial prompt.
+   * @param argument - optional initial prompt to send in the new Session.
+   */
+  private async newSessionCommand(argument: string | undefined): Promise<void> {
+    if (this.switchingSessions) return
+    const agent = this.agent
+    /* v8 ignore next 4 -- the composer is live only after run() binds an Agent */
+    if (agent === undefined) {
+      this.transcript?.notice(copy.commands.agentNotReady)
+      return
+    }
+    if (agent.status === 'running' || this.activeBash !== undefined || this.btw.isRunning()) {
+      this.transcript?.notice(copy.newSession.busy)
+      return
+    }
+    const newService = this.ctx.get(SESSION_NEW_SERVICE)
+    if (newService === undefined) {
+      this.transcript?.notice(copy.newSession.unavailable)
+      return
+    }
+    const previousSavedId = this.lastSeq >= 0 ? agent.session.id : undefined
+    const initialPrompt = argument?.trim() ?? ''
+    this.switchingSessions = true
+    let switched = false
+    try {
+      /* v8 ignore next -- run() installs this.selection before startTerminal enables commands */
+      const carrySelection = this.selection?.current ?? initialSelection(agent)
+      const nextAgent = await newService.create({
+        sourceSessionId: agent.session.id,
+        selection: carrySelection,
+      })
+      /* v8 ignore next -- terminal teardown during an in-flight switch stops UI updates */
+      if (this.disposed) return
+      this.lastIdleEscAt = 0
+      this.pendingImages = []
+      this.completion?.close()
+      this.closeConfigPanel()
+      this.closeQueuePanel()
+      this.btw.reset()
+      this.syncBtw()
+      this.activeSessionId = nextAgent.session.id
+      this.bindAgent(nextAgent)
+      this.selection?.rebind?.(nextAgent, carrySelection)
+      nextAgent.model.select(carrySelection)
+      this.transcript?.clear()
+      this.lastSeq = -1
+      await this.observeHistory(nextAgent)
+      this.setBashMode(null)
+      this.editor?.setText('')
+      this.transcript?.notice(
+        previousSavedId === undefined
+          ? copy.newSession.started
+          : copy.newSession.startedSaved(previousSavedId),
+      )
+      this.tui?.terminal.setTitle(this.titleLine())
+      this.footer?.invalidate()
+      this.syncComposerAppearance()
+      this.updateActivity()
+      this.terminal?.scrollToBottom()
+      this.redrawTranscript()
+      switched = true
+    } catch (error: unknown) {
+      this.transcript?.notice(copy.newSession.failedNotice(errorMessage(error)))
+    } finally {
+      /* v8 ignore next -- terminal teardown during an in-flight switch leaves switchingSessions inert */
+      if (!this.disposed) this.switchingSessions = false
+    }
+    if (switched && initialPrompt !== '') {
+      this.composer?.submit(initialPrompt)
     }
   }
 

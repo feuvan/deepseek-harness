@@ -18,10 +18,13 @@ import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type { AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionEvent, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
 import type { AppExit } from '@deepseek-ai/dsh-cmdline'
-import type { SessionRewind, SessionRewindRequest } from '@deepseek-ai/dsh-tui'
+import type { SessionNew, SessionNewRequest, SessionRewind, SessionRewindRequest } from '@deepseek-ai/dsh-tui'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
+
+/** Stable service key provided by this owner and consumed by the terminal's `/new`. */
+const SESSION_NEW_SERVICE = 'terminalSessionNew'
 
 /** Stable service key provided by this owner and consumed by the terminal's `/rewind`. */
 const SESSION_REWIND_SERVICE = 'terminalSessionRewind'
@@ -79,6 +82,7 @@ type TuiSessionErrorCode =
   | 'TUI_PRESET_MISMATCH'
   | 'TUI_PRESET_CHANGED'
   | 'TUI_REWIND_IN_FLIGHT'
+  | 'TUI_SESSION_SWITCH_IN_FLIGHT'
 
 class TuiSessionError extends HarnessError {
   declare readonly code: TuiSessionErrorCode
@@ -239,6 +243,67 @@ async function rewindOwnedAgent(
   }
 }
 
+/**
+ * Flush the current Session, mint a brand-new top-level Session in the same
+ * working directory under the active Agent preset, swap the owned root Agent
+ * handle once creation succeeds, and dispose the previous handle.
+ */
+async function createNewOwnedAgent(
+  ctx: Context,
+  config: Config,
+  slot: OwnedAgentSlot,
+  request: SessionNewRequest,
+): Promise<AgentHandle['agent']> {
+  if (slot.rewinding) {
+    throw new TuiSessionError('TUI_SESSION_SWITCH_IN_FLIGHT', `session "${request.sourceSessionId}" is already switching`)
+  }
+  slot.rewinding = true
+  try {
+    const cwd = await resolveCwd(ctx)
+    const sessions = ctx.get('sessions') as SessionStoreLike | undefined
+    const liveSource = sessions?.get(request.sourceSessionId)
+    if (sessions !== undefined && liveSource !== undefined) {
+      await sessions.flush(liveSource)
+    }
+    let presetId: string | undefined
+    const query = ctx.get('sessionQuery')
+    if (query !== undefined) {
+      try {
+        using observation = await query.observeSession(request.sourceSessionId, { projectionMode: 'none' })
+        presetId = currentPreset(observation.header, await observation.data.readEvents(), request.sourceSessionId)
+      } catch (error: unknown) {
+        if (error instanceof TuiSessionError) throw error
+        presetId = liveSource?.header.agentPreset ?? config.preset
+      }
+    } else {
+      presetId = liveSource?.header.agentPreset ?? config.preset
+    }
+    const presets = ctx.agentPresets
+    const preset = await presets.resolve(presetId ?? config.preset)
+    const route = request.selection ?? ctx.agentDefaultModel.currentSelection()
+    const agentOptions: AgentOptions = {
+      provider: route.provider,
+      model: route.model,
+      ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
+    }
+    const nextSessionId = brandString<SessionId>(`session-${randomUUID()}`)
+    await using scope = await presets.acquireScope(preset.id)
+    void scope
+    const nextHandle = await ctx.agents.create({
+      sessionId: nextSessionId,
+      meta: { cwd, agentPreset: preset.id },
+      agentOptions,
+      setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
+    })
+    const previous = slot.current
+    slot.current = nextHandle
+    if (previous !== undefined) await previous.dispose()
+    return nextHandle.agent
+  } finally {
+    slot.rewinding = false
+  }
+}
+
 /** Report a contained startup failure and request a failing exit. */
 function fail(exit: AppExit, error: unknown): void {
   process.stderr.write(`dsh: ${error instanceof Error ? error.message : String(error)}\n`)
@@ -340,6 +405,10 @@ export function apply(ctx: Context, config: Config): void {
   const rewindService: SessionRewind = {
     rewind: request => rewindOwnedAgent(ctx, slot, request),
   }
+  const newService: SessionNew = {
+    create: request => createNewOwnedAgent(ctx, config, slot, request),
+  }
   ctx.provide(SESSION_REWIND_SERVICE, rewindService)
+  ctx.provide(SESSION_NEW_SERVICE, newService)
   void start(ctx, config, slot).catch((error: unknown) => { fail(exit, error) })
 }

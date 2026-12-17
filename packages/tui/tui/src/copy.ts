@@ -322,6 +322,20 @@ const en = {
     /** Notice when reading or creating the rewound Session fails. */
     failedNotice: (message: string): string => `Could not rewind the Session: ${message}`,
   },
+  /** Fresh conversation `/new` notices. */
+  newSession: {
+    /** Notice refusing `/new` while a turn, shell command, or `/btw` query runs. */
+    busy: 'Wait for the running turn to finish before starting a new Session.',
+    /** Notice when the composition provides no new-session service. */
+    unavailable: 'Starting a new Session in place is not available in this composition.',
+    /** Confirmation notice when the previous Session was still blank. */
+    started: 'Started a new Session.',
+    /** Confirmation notice naming the saved previous Session and how to reopen it. */
+    startedSaved: (previousId: string): string =>
+      `Started a new Session (previous Session saved: /resume ${previousId}).`,
+    /** Notice when flushing or creating the new Session fails. */
+    failedNotice: (message: string): string => `Could not start a new Session: ${message}`,
+  },
   /** Tool-card visibility labels. */
   cards: {
     /** Localized mode names, keyed by mode id. */
@@ -450,6 +464,7 @@ const en = {
     update: 'Check for a newer dsh-tui release',
     plugin: 'Manage Session and profile plugins',
     preset: 'Show or switch the agent preset',
+    newSession: 'Start a new conversation Session in this workspace',
     sessions: 'Browse stored Sessions and resume one',
     resume: 'Resume a stored Session by id, or browse without an argument',
     rewind: 'Rewind conversation history to before a user turn (or press Esc twice)',
@@ -1107,6 +1122,7 @@ export const chinese: Copy = {
     update: '检查 dsh-tui 新版本',
     plugin: '管理会话与全局插件',
     preset: '显示或切换 agent preset',
+    newSession: '在当前工作区开启新对话会话',
     sessions: '浏览已存会话并恢复其中一个',
     resume: '按标识恢复已存会话；不带参数时浏览会话',
     rewind: '回退对话历史到指定用户轮次之前（或空闲时双击 Esc）',
@@ -1322,6 +1338,13 @@ export const chinese: Copy = {
     notFound: (turn: number): string => `未找到可回退的第 #${String(turn)} 轮用户提问。`,
     rewound: (turn: number): string => `已回退至第 #${String(turn)} 轮之前，原提问已填回输入框。`,
     failedNotice: (message: string): string => `无法回退会话：${message}`,
+  },
+  newSession: {
+    busy: '请等待当前轮次结束后再开启新会话。',
+    unavailable: '当前组合不支持原地开启新会话。',
+    started: '已开启新会话。',
+    startedSaved: previousId => `已开启新会话（上一会话已保存：/resume ${previousId}）。`,
+    failedNotice: message => `无法开启新会话：${message}`,
   },
   /** First-run model connection flow. */
   onboarding: {

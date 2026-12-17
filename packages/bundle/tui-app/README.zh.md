@@ -37,7 +37,7 @@ dsh tui --resume session-<id>
 
 `dsh tui --help` 打印应用自己的帮助并在占用终端前退出。非交互启动会在进入屏幕前失败，并指出 `dsh --profile headless "<task>"`。
 
-在终端内，`/sessions` 列出已存的顶层会话（含 `origin: 'rewind'` 子会话），`/resume <id>` 恢复精确标识；两者与 `--resume` 使用同一启动路径。`tui-session` 同时发布 `terminalSessionRewind`，使 `/rewind`（或双击 `Esc`）无需重启进程即可分叉 `rewind` 子会话并原地替换当前 Agent。启动器提供 `ctx.appRelaunch` 时，`tui-startup` 发布 `terminalSessionHandoff`；交接保留启动器的 profile、patch 覆盖层与环境，去掉先前的 `--resume`/`--preset` 参数，并在目标会话记录的工作区重新执行同一调用。启动器不支持原地重启时不提供交接，终端会说明该会话仍可从命令行恢复。
+在终端内，`/sessions` 列出已存的顶层会话（含 `origin: 'rewind'` 子会话），`/resume <id>` 恢复精确标识；两者与 `--resume` 使用同一启动路径。`tui-session` 同时发布 `terminalSessionNew` 与 `terminalSessionRewind`，使 `/new [prompt]` 开启全新顶层会话、`/rewind`（或双击 `Esc`）分叉 `rewind` 子会话，两者都无需重启进程即可原地替换当前 Agent。启动器提供 `ctx.appRelaunch` 时，`tui-startup` 发布 `terminalSessionHandoff`；交接保留启动器的 profile、patch 覆盖层与环境，去掉先前的 `--resume`/`--preset` 参数，并在目标会话记录的工作区重新执行同一调用。启动器不支持原地重启时不提供交接，终端会说明该会话仍可从命令行恢复。
 
 该 profile 继承 `dsh-base` 的 host 平面，并用与 Web profile 相同的五个 preset 声明替换其 agent 平面，因此在任一界面创建的 preset 会话都能在另一界面恢复。与 base 的差别只有部署 persona 与终端相关条目。
 
@@ -56,7 +56,7 @@ patch 按顺序插入五个界面条目。`tui-startup`（`./startup` 入口）�
 | 文件 | 角色 |
 |---|---|
 | [`src/startup.ts`](src/startup.ts) | `tui-startup`：`--resume`、`--help`、`tuiStartup` provider 与会话交接 |
-| [`src/index.ts`](src/index.ts) | `tui-session`：创建、恢复或回退所呈现的 Agent |
+| [`src/index.ts`](src/index.ts) | `tui-session`：创建、恢复、新开（`/new`）或回退所呈现的 Agent |
 | [`cordis.patch.yml`](cordis.patch.yml) | 叠放在 `dsh-base` 上的终端 patch |
 
 </details>

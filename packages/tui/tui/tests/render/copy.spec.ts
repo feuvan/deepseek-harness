@@ -323,6 +323,11 @@ describe('copy dictionaries', () => {
     expect(copy.plan.switchedToPermission('Read only', false)).toBe('Plan mode off · Permission mode: Read only')
     expect(copy.plan.switchedToPermission('Read only', true)).toBe('Leaving plan mode (next step) · Permission mode: Read only')
     expect(copy.prompt.planEditorFailed('ENOENT')).toBe('Could not open editor: ENOENT')
+    expect(copy.newSession.started).toBe('Started a new Session.')
+    expect(copy.newSession.startedSaved('session-1'))
+      .toBe('Started a new Session (previous Session saved: /resume session-1).')
+    expect(copy.newSession.failedNotice('boom')).toBe('Could not start a new Session: boom')
+    expect(copy.commands.newSession).toBe('Start a new conversation Session in this workspace')
 
     setCopyLocale('zh')
     expect(copy.plan.switchedOn(false)).toBe('已开启计划模式。')
@@ -332,6 +337,11 @@ describe('copy dictionaries', () => {
     expect(copy.plan.switchedToPermission('只读', false)).toBe('已退出计划模式 · 权限模式：只读')
     expect(copy.plan.switchedToPermission('只读', true)).toBe('即将退出计划模式（下一步）· 权限模式：只读')
     expect(copy.prompt.planEditorFailed('ENOENT')).toBe('无法打开外部编辑器：ENOENT')
+    expect(copy.newSession.started).toBe('已开启新会话。')
+    expect(copy.newSession.startedSaved('session-1'))
+      .toBe('已开启新会话（上一会话已保存：/resume session-1）。')
+    expect(copy.newSession.failedNotice('boom')).toBe('无法开启新会话：boom')
+    expect(copy.commands.newSession).toBe('在当前工作区开启新对话会话')
   })
 })
 

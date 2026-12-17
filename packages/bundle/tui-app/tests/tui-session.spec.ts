@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { SessionRewindRequest } from '@deepseek-ai/dsh-tui'
+import type { SessionNewRequest, SessionRewindRequest } from '@deepseek-ai/dsh-tui'
 import { Session as ConcreteSession } from '@deepseek-ai/dsh-session-store'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import { apply, inject, name } from '../src/index.ts'
@@ -859,8 +859,138 @@ describe('tui-session', () => {
         } as never)
       },
     })
-    const preStartRewind = preStart.ctx.get('terminalSessionRewind')!
+    const preStartRewind = preStart.ctx.get('terminalSessionRewind')
+    if (preStartRewind === undefined) throw new Error('terminalSessionRewind missing')
     const preAgent = await preStartRewind.rewind({ sourceSessionId: source.id, boundarySeq: null })
     expect(preAgent.id).toBeDefined()
+  })
+
+  it('provides terminalSessionNew to flush the source Session, carry selection and preset, and replace the owned Agent', async () => {
+    const source = seedSession('session-source', { cwd: WORKING_DIRECTORY, agentPreset: 'ptc' })
+    const noPresetLive = seedSession('session-no-preset-live', { cwd: WORKING_DIRECTORY })
+    const disposed: string[] = []
+    const flushed: SessionId[] = []
+    const createdCalls: CreateAgentOptions[] = []
+    let failNextCreate = false
+    let blockNextCreate = false
+    const createGate = handleGate()
+
+    const makeAgentHandle = (label: string, id: string): AgentHandle => ({
+      agent: { id: SessionId(id), session: seedSession(id, { cwd: WORKING_DIRECTORY, agentPreset: 'ptc' }) } as never,
+      dispose: async () => { disposed.push(label) },
+    })
+
+    const mounted = mount({ sessionId: 'session-source', preset: 'minimal' }, {
+      configure: (ctx) => {
+        ctx.provide('fs', FILESYSTEM_STUB as never)
+        ctx.provide('sessions', {
+          get: (id: SessionId) => {
+            if (id === source.id) return source
+            if (id === noPresetLive.id) return noPresetLive
+            return undefined
+          },
+          flush: async (s: Session) => { flushed.push(s.id) },
+        } as never)
+        ctx.provide('sessionQuery', {
+          observeSession: (id: SessionId) => {
+            if (id === SessionId('session-malformed')) {
+              return Promise.resolve({
+                header: source.header,
+                data: { readEvents: async () => [{ type: 'agent-preset/selected', data: { agentPreset: '' } }] },
+                [Symbol.dispose]: () => {},
+              })
+            }
+            if (id === SessionId('session-unpersisted') || id === noPresetLive.id) {
+              return Promise.reject(new SessionQueryError('missing on disk', 'SESSION_QUERY_SESSION_NOT_FOUND'))
+            }
+            if (id === SessionId('session-headerless')) {
+              return Promise.resolve(observeSession(seedSession('session-headerless', { cwd: WORKING_DIRECTORY })))
+            }
+            return Promise.resolve(observeSession(source))
+          },
+        } as never)
+        let createIndex = 0
+        ctx.provide('agents', {
+          create: async (options: CreateAgentOptions) => {
+            createIndex += 1
+            createdCalls.push(options)
+            if (failNextCreate) throw new Error('create new failed')
+            await options.setup?.(new Context(), {} as never)
+            if (createIndex === 1) {
+              return makeAgentHandle('initial', options.sessionId ?? 'session-source')
+            }
+            if (blockNextCreate) {
+              return await createGate.promise
+            }
+            return makeAgentHandle(`fresh-${String(createIndex)}`, options.sessionId ?? 'session-fresh')
+          },
+        } as never)
+      },
+    })
+
+    await vi.waitFor(() => { expect(mounted.presets.mounted).toHaveLength(1) })
+    const newService = mounted.ctx.get('terminalSessionNew')
+    if (newService === undefined) throw new Error('terminalSessionNew missing')
+
+    // 1. Failed creation preserves the initial owned Agent handle
+    failNextCreate = true
+    await expect(newService.create({ sourceSessionId: source.id })).rejects.toThrow('create new failed')
+    expect(disposed).toEqual([])
+    failNextCreate = false
+
+    // 2. Malformed preset event propagates TuiSessionError instead of silently falling back
+    await expect(newService.create({ sourceSessionId: SessionId('session-malformed') }))
+      .rejects.toThrow('malformed agent-preset/selected event')
+
+    // 3. Carries explicit selection and observed preset, mints top-level meta, flushes source, and disposes `initial`
+    type Effort = NonNullable<NonNullable<SessionNewRequest['selection']>['reasoningEffort']>
+    const fresh1 = await newService.create({
+      sourceSessionId: source.id,
+      selection: { provider: 'p-new', model: 'm-new', reasoningEffort: brandString<Effort>('high') },
+    })
+    expect(fresh1.id).not.toBe(source.id)
+    expect(String(fresh1.id)).toMatch(/^session-/u)
+    expect(flushed).toContain(source.id)
+    expect(createdCalls.at(-1)).toMatchObject({
+      meta: { cwd: WORKING_DIRECTORY, agentPreset: 'ptc' },
+      agentOptions: { provider: 'p-new', model: 'm-new', reasoningEffort: 'high' },
+    })
+    expect(createdCalls.at(-1)?.meta).not.toHaveProperty('origin')
+    expect(createdCalls.at(-1)?.meta).not.toHaveProperty('parentSession')
+    expect(disposed).toEqual(['initial'])
+
+    // 4. Falls back to config.preset when observeSession has no recorded preset or throws non-TuiSessionError
+    await newService.create({ sourceSessionId: SessionId('session-headerless') })
+    expect(createdCalls.at(-1)?.meta).toEqual({ cwd: WORKING_DIRECTORY, agentPreset: 'minimal' })
+    await newService.create({ sourceSessionId: noPresetLive.id })
+    expect(createdCalls.at(-1)?.meta).toEqual({ cwd: WORKING_DIRECTORY, agentPreset: 'minimal' })
+    await newService.create({ sourceSessionId: SessionId('session-unpersisted') })
+    expect(createdCalls.at(-1)?.meta).toEqual({ cwd: WORKING_DIRECTORY, agentPreset: 'minimal' })
+
+    // 5. Rejects concurrent in-flight switch with TUI_SESSION_SWITCH_IN_FLIGHT
+    blockNextCreate = true
+    const pendingSwitch = newService.create({ sourceSessionId: source.id })
+    await expect(newService.create({ sourceSessionId: source.id })).rejects.toThrow('already switching')
+    createGate.resolve(makeAgentHandle('gated', 'session-gated'))
+    const gatedAgent = await pendingSwitch
+    expect(gatedAgent.id).toBe(SessionId('session-gated'))
+
+    // 6. Works without sessionQuery or sessions mounted and before initial start() finishes (`slot.current === undefined`)
+    const neverLoader = Promise.withResolvers<undefined>()
+    const minimalMount = mount({ sessionId: 'session-minimal' }, {
+      configure: (ctx) => {
+        ctx.provide('loader', { await: () => neverLoader.promise } as never)
+        ctx.provide('agents', {
+          create: async (opts: CreateAgentOptions) => {
+            await opts.setup?.(new Context(), {} as never)
+            return makeAgentHandle('prestart-new', opts.sessionId ?? 'session-prestart-new')
+          },
+        } as never)
+      },
+    })
+    const minimalNew = minimalMount.ctx.get('terminalSessionNew')
+    if (minimalNew === undefined) throw new Error('terminalSessionNew missing on minimalMount')
+    const preStartNewAgent = await minimalNew.create({ sourceSessionId: SessionId('session-minimal') })
+    expect(String(preStartNewAgent.id)).toMatch(/^session-/u)
   })
 })
