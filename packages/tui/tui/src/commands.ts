@@ -93,6 +93,13 @@ export interface ComposerDeps {
    * the composition has no attachment or file-reference services.
    */
   readonly expandPrompt?: (text: string) => Promise<{ content: readonly ContentBlock[]; notices: readonly string[] }>
+  /**
+   * Whether Plan mode is currently active or queued to enter on the next step,
+   * so bare `/plan` toggles it off while `/plan on` always enters Plan mode.
+   */
+  readonly isPlanModeActive?: () => boolean
+  /** Invoked after a registered `ctx.commands` command settles so mode chrome refreshes. */
+  readonly onCommandSettled?: () => void
   /** Argument suggestions for terminal-local and registered commands. */
   readonly choices?: {
     /** @returns the current model's reasoning efforts, plus the provider default when offered. */
@@ -189,13 +196,23 @@ export class Composer {
         this.deps.notice(copy.commands.agentNotReady)
         return
       }
+      let dispatchText = text
+      if (name === 'plan') {
+        if ((argument === undefined || argument === '') && this.deps.isPlanModeActive?.() === true) {
+          dispatchText = '/plan off'
+        } else if (argument === 'on') {
+          dispatchText = '/plan'
+        }
+      }
       const controller = new AbortController()
-      void this.deps.ctx.commands.execute(agent, text, [], controller.signal).then(
+      void this.deps.ctx.commands.execute(agent, dispatchText, [], controller.signal).then(
         (result) => {
           if (result === undefined) this.deps.notice(copy.commands.unknown(name))
+          this.deps.onCommandSettled?.()
         },
         (error: unknown) => {
           this.deps.notice(copy.commands.failed(error instanceof Error ? error.message : String(error)))
+          this.deps.onCommandSettled?.()
         },
       )
       return

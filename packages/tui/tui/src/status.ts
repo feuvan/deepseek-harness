@@ -15,7 +15,63 @@ import { RUNNING_ANIMATION_INTERVAL_MS } from './animation.ts'
 import { copy } from './copy.ts'
 import type { ModelSelectionRef } from './model-selection.ts'
 import type { ResolvedConfig } from './config.ts'
-import type { FooterSnapshot } from './components/footer.ts'
+import type { FooterSnapshot, PlanModeStatus } from './components/footer.ts'
+
+/** Narrow interface of the optional composed `ctx.planMode` service. */
+export interface PlanModeService {
+  /**
+   * Read the logged plan state and any pending selection awaiting the next accepted pre-step.
+   * @param agent - the presented root Agent.
+   * @returns current logged state plus an optional pending target.
+   */
+  get(agent: Agent): { readonly active: boolean; readonly pending?: boolean }
+  /**
+   * Select whether plan mode should be active for `agent`.
+   * @param agent - the presented root Agent.
+   * @param active - target plan-mode state.
+   * @returns transition outcome.
+   */
+  set(agent: Agent, active: boolean): 'committed' | 'queued' | 'cancelled' | 'noop'
+}
+
+/** Narrow wire view published by the `plan` projection unit. */
+export interface PlanProjectionView {
+  /** Logged plan-mode state. */
+  readonly active: boolean
+  /** Whether a pending `/plan` selection differs from {@link active}. */
+  readonly pending: boolean
+}
+
+/**
+ * Resolve the visible Plan-mode status from `ctx.planMode` (when composed on
+ * the host) or the `plan` Session projection view.
+ *
+ * @param ctx - host context.
+ * @param agent - presented Agent.
+ * @param projectionValues - client-visible projection map, when available.
+ * @returns active/transition status, or `undefined` when Plan mode is inactive.
+ */
+export function resolvePlanModeStatus(
+  ctx: Context,
+  agent: Agent,
+  projectionValues?: unknown,
+): PlanModeStatus | undefined {
+  const service = ctx.get('planMode') as PlanModeService | undefined
+  if (service !== undefined) {
+    const state = service.get(agent)
+    const target = state.pending ?? state.active
+    if (state.active && target) return 'active'
+    if (!state.active && target) return 'entering'
+    if (state.active && !target) return 'leaving'
+    return undefined
+  }
+  const view = (projectionValues as { readonly plan?: PlanProjectionView } | undefined)?.plan
+  if (view === undefined) return undefined
+  if (view.active && !view.pending) return 'active'
+  if (!view.active && view.pending) return 'entering'
+  if (view.active && view.pending) return 'leaving'
+  return undefined
+}
 
 /** Values the status model needs from the terminal application. */
 export interface StatusDeps {
@@ -115,6 +171,7 @@ export class StatusModel {
       ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
       : undefined
     const effort = this.deps.effort()
+    const planMode = resolvePlanModeStatus(this.deps.ctx, agent, values)
     return {
       cwd: directory ?? session.header.cwd ?? process.cwd(),
       title: title ?? undefined,
@@ -128,6 +185,7 @@ export class StatusModel {
       cacheRate,
       contextPercent,
       permission: permissions?.currentValue,
+      ...(planMode === undefined ? {} : { planMode }),
       status: agent.status === 'running' ? copy.status.running : copy.status.idle,
       ...(agent.status === 'running' && this.deps.animation()
         ? { statusPhase: Math.floor(Date.now() / RUNNING_ANIMATION_INTERVAL_MS) }

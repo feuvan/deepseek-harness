@@ -774,4 +774,16 @@ describe('Transcript clear, cards, reasoning, and notices', () => {
     expect(text).toContain('bright notice')
     expect(transcript.renderedBlocks()).toEqual(['NoticeBlock', 'NoticeBlock'])
   })
+
+  it('renders a replayed exit_plan_mode deliverable in full Markdown even when the tool definition is absent', () => {
+    const { transcript } = transcriptHarness()
+    transcript.setCardsMode('collapsed')
+    transcript.append(toolCall(0, 1, 1, 'plan-1', 'exit_plan_mode', JSON.stringify({
+      plan: '# Replayed plan\n\n- step alpha\n- step beta',
+    })))
+    const text = renderedText(transcript)
+    expect(text).toContain('○ Plan · Replayed plan')
+    expect(text).toContain('step alpha')
+    expect(text).toContain('step beta')
+  })
 })

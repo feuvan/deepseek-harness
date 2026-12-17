@@ -49,6 +49,8 @@ async function composerHarness(options: {
   expandPrompt?: ComposerDeps['expandPrompt']
   choices?: ComposerDeps['choices']
   busyEnter?: 'queue' | 'steer'
+  isPlanModeActive?: () => boolean
+  onCommandSettled?: () => void
 } = {}): Promise<ComposerHarness> {
   const ctx = freshContext()
   await mountSessions(ctx)
@@ -107,6 +109,8 @@ async function composerHarness(options: {
     busyEnter: options.busyEnter ?? 'queue',
     ...(options.expandPrompt === undefined ? {} : { expandPrompt: options.expandPrompt }),
     ...(options.choices === undefined ? {} : { choices: options.choices }),
+    ...(options.isPlanModeActive === undefined ? {} : { isPlanModeActive: options.isPlanModeActive }),
+    ...(options.onCommandSettled === undefined ? {} : { onCommandSettled: options.onCommandSettled }),
   })
   return {
     composer,
@@ -666,11 +670,49 @@ describe('Composer command arguments', () => {
 
     const lines = harness.composer.helpLines()
 
-    expect(lines).toContain('  Shift+Tab          cycle permission mode')
+    expect(lines).toContain('  Shift+Tab          cycle permission modes and plan mode')
     expect(lines).toContain('  Ctrl+T             cycle reasoning effort')
     expect(lines).toContain('  /effort             Show or set the reasoning effort')
     expect(lines).toContain('  /permission         Show or switch the permission preset')
     expect(lines).toContain('  /config             Show and change the configuration')
+  })
+
+  it('toggles bare /plan when Plan mode is active, normalizes /plan on, and invokes onCommandSettled', async () => {
+    let planActive = false
+    let settledCount = 0
+    const executed: string[] = []
+    const harness = await composerHarness({
+      isPlanModeActive: () => planActive,
+      onCommandSettled: () => { settledCount += 1 },
+      execute: (line) => {
+        executed.push(line)
+        if (line === '/plan fail') return Promise.reject(new Error('boom'))
+        return Promise.resolve({ commandId: CommandId('c-plan'), result: { kind: 'success' as const, text: 'ok' } })
+      },
+    })
+
+    harness.composer.submit('/plan')
+    await vi.waitFor(() => {
+      expect(executed).toEqual(['/plan'])
+      expect(settledCount).toBe(1)
+    })
+
+    planActive = true
+    harness.composer.submit('/plan')
+    await vi.waitFor(() => {
+      expect(executed).toEqual(['/plan', '/plan off'])
+      expect(settledCount).toBe(2)
+    })
+
+    harness.composer.submit('/plan on')
+    await vi.waitFor(() => { expect(executed).toEqual(['/plan', '/plan off', '/plan']) })
+
+    harness.composer.submit('/plan audit frontend deps')
+    await vi.waitFor(() => { expect(executed).toEqual(['/plan', '/plan off', '/plan', '/plan audit frontend deps']) })
+
+    harness.composer.submit('/plan fail')
+    await vi.waitFor(() => { expect(settledCount).toBe(5) })
+    expect(harness.notices).toContain('Command failed: boom')
   })
 })
 

@@ -672,3 +672,67 @@ describe('ToolCardBlock hard body bound', () => {
     expect(card.render(200)).toHaveLength(4001)
   })
 })
+
+describe('ToolCardBlock exit_plan_mode deliverable', () => {
+  it('always renders full Markdown even when tool cards are collapsed or hidden', () => {
+    const markdown = [
+      '# Upgrade frontend audit',
+      '',
+      ...Array.from({ length: 18 }, (_, index) => `- step ${String(index + 1)}`),
+    ].join('\n')
+    const call = genericCall({ title: 'Upgrade frontend audit', content: [textBlock(markdown)] })
+    const collapsed = new ToolCardBlock('exit_plan_mode', call, context({ mode: 'collapsed', previewLines: 3 }))
+    const collapsedLines = visibleLines(collapsed.render(80)).join('\n')
+    expect(collapsedLines).toContain('○ Plan · Upgrade frontend audit')
+    expect(collapsedLines).toContain('step 18')
+    expect(collapsedLines).not.toContain('more lines')
+
+    const hidden = new ToolCardBlock('exit_plan_mode', call, context({ mode: 'hidden' }))
+    hidden.setResult(
+      { card: 'generic', title: 'Plan review', content: [textBlock('Plan approved — plan mode exited.')] },
+      [],
+      false,
+      undefined,
+    )
+    const hiddenLines = visibleLines(hidden.render(80)).join('\n')
+    expect(hiddenLines).toContain('● Plan · Upgrade frontend audit')
+    expect(hiddenLines).toContain('step 18')
+    expect(hiddenLines).toContain('Plan approved — plan mode exited.')
+  })
+
+  it('extracts plan Markdown from raw fallback arguments and renders failed revision outcomes', () => {
+    const fallbackCall = genericCall({ title: '', rawInput: { plan: '# Fallback heading\n\n- check A' } })
+    const card = new ToolCardBlock('exit_plan_mode', fallbackCall, context({ mode: 'collapsed' }))
+    card.setResult(
+      { card: 'search', shape: 'paths', paths: [], truncated: false, total: 0 },
+      [textBlock('Revision requested')],
+      true,
+      'PLAN_REVISION_REQUESTED: keep vite on 7.x',
+    )
+    const text = visibleLines(card.render(80)).join('\n')
+    expect(text).toContain('● Plan · Fallback heading')
+    expect(text).toContain('check A')
+    expect(text).toContain('Revision requested')
+    expect(text).toContain('PLAN_REVISION_REQUESTED: keep vite on 7.x')
+
+    const emptyCall = new ToolCardBlock('exit_plan_mode', undefined, context({ mode: 'collapsed' }))
+    emptyCall.setResult({ card: 'generic', content: [textBlock('Dismissed')] }, [], false, undefined)
+    expect(visibleLines(emptyCall.render(80)).join('\n')).toContain('● Plan')
+    expect(visibleLines(emptyCall.render(80)).join('\n')).toContain('Dismissed')
+
+    const nonStringRaw = new ToolCardBlock(
+      'exit_plan_mode',
+      genericCall({ title: 'exit_plan_mode', content: [{ type: 'text', text: '' }], rawInput: { plan: 42 } }),
+      context({ mode: 'collapsed' }),
+    )
+    nonStringRaw.setResult({ card: 'generic' }, [], false, undefined)
+    expect(visibleLines(nonStringRaw.render(80))).toEqual(['● Plan'])
+
+    const primitiveRaw = new ToolCardBlock(
+      'exit_plan_mode',
+      genericCall({ title: '', rawInput: 'plain-string' }),
+      context({ mode: 'collapsed' }),
+    )
+    expect(visibleLines(primitiveRaw.render(80))).toEqual(['○ Plan'])
+  })
+})

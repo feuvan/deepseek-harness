@@ -3,7 +3,9 @@ import type { Component } from '@earendil-works/pi-tui'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import type { AskUserQuestionAnswer, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
+import {
+  UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionRequest,
+} from '@deepseek-ai/dsh-user-questions'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
 import {
@@ -100,6 +102,7 @@ interface QuestionHarness {
  */
 function questionHarness(options: {
   attachWait?: () => AsyncIterable<{ remainingMs: number }>
+  extraDeps?: Partial<InteractionDeps>
 } = {}): QuestionHarness {
   const session = detachedSession(SessionId('session-test'))
   const agent = agentDouble({ session })
@@ -114,6 +117,7 @@ function questionHarness(options: {
     markdown: plainMarkdownTheme(),
     agent: () => agent.agent,
     requestRender: vi.fn(),
+    ...options.extraDeps,
   }
   const modal = new ModalHost()
   const dispose = registerQuestionAnswerer(deps, session.id, modal)
@@ -294,19 +298,23 @@ describe('registerQuestionAnswerer', () => {
     expect(harness.dismissals.count).toBe(1)
   })
 
-  it('rejects with a cancellation when the user presses escape', async () => {
+  it('rejects with ASK_CANCELLED when the user presses escape', async () => {
     const harness = questionHarness()
     const answer = ask(harness.deps, questionRequest(harness.agent.agent))
     const panel = await openedPanel(harness.presented)
 
     press(panel, '\u001b')
 
-    await expect(answer).rejects.toThrow('The user cancelled the question.')
+    await expect(answer).rejects.toMatchObject({
+      message: 'The user cancelled the question.',
+      code: 'ASK_CANCELLED',
+    })
+    await expect(answer).rejects.toBeInstanceOf(UserQuestionError)
     expect(harness.dismissals.count).toBe(1)
     expect(harness.modal.hasActive()).toBe(false)
   })
 
-  it('rejects with a cancellation when the request signal aborts', async () => {
+  it('rejects with ASK_ABORTED when the request signal aborts', async () => {
     const harness = questionHarness()
     const controller = new AbortController()
     const answer = ask(harness.deps, questionRequest(harness.agent.agent, { signal: controller.signal }))
@@ -314,8 +322,43 @@ describe('registerQuestionAnswerer', () => {
 
     controller.abort()
 
-    await expect(answer).rejects.toThrow('The question was cancelled before the user answered.')
+    await expect(answer).rejects.toMatchObject({
+      message: 'The question was cancelled before the user answered.',
+      code: 'ASK_ABORTED',
+    })
+    await expect(answer).rejects.toBeInstanceOf(UserQuestionError)
     expect(harness.dismissals.count).toBe(1)
+  })
+
+  it('forwards plan-review auto-approval, dock row budget, and external editor hooks into QuestionPanel', async () => {
+    const approvedAgents: Agent[] = []
+    const openedDocs: string[] = []
+    const harness = questionHarness({
+      extraDeps: {
+        maxDockRows: () => 22,
+        canApprovePlanWithAuto: () => true,
+        approvePlanWithAuto: (subject) => { approvedAgents.push(subject) },
+        openPlanInEditor: async (markdown) => { openedDocs.push(markdown) },
+      },
+    })
+    const answer = ask(harness.deps, questionRequest(harness.agent.agent, {
+      questions: [{
+        id: 'plan-review',
+        header: 'Plan review',
+        question: 'Approve this plan?',
+        detail: '# Plan\n\n- step 1',
+        intent: { kind: 'plan-review', approve: 'Approve' },
+        options: [{ label: 'Approve' }, { label: 'Keep planning' }],
+      }],
+    }))
+    const panel = await openedPanel(harness.presented)
+
+    press(panel, 'e')
+    await vi.waitFor(() => { expect(openedDocs).toEqual(['# Plan\n\n- step 1']) })
+
+    press(panel, '1')
+    await expect(answer).resolves.toEqual({ answers: [{ id: 'plan-review', selected: ['Approve'] }] })
+    expect(approvedAgents).toEqual([harness.agent.agent])
   })
 
   it('cancels the active question through the shared modal host', async () => {

@@ -7074,4 +7074,204 @@ describe('TerminalApp inline dock reanchor', () => {
     expect(() => { reanchor.call(harness.app) }).not.toThrow()
     expect(() => { redraw.call(harness.app) }).not.toThrow()
   })
+
+  it('cycles permission presets into Plan mode and back on Shift+Tab, and toggles Plan mode alone when presets are absent', async () => {
+    const setPreset = vi.fn()
+    let currentPreset = 'read-only'
+    let planActive = false
+    const setPlan = vi.fn((_agent: unknown, next: boolean) => {
+      planActive = next
+      return 'committed' as const
+    })
+    const harness = await lifecycleHarness({
+      values: { permissions: { currentValue: currentPreset } },
+      services: {
+        permissionPresets: {
+          catalog: () => ({
+            options: [
+              { value: 'read-only', name: 'Read only' },
+              { value: 'auto', name: 'Auto' },
+            ],
+          }),
+          set: (_session: unknown, value: string) => {
+            setPreset(_session, value)
+            currentPreset = value
+            harness.projections.values.permissions = { currentValue: value }
+          },
+        },
+        planMode: {
+          get: () => ({ active: planActive }),
+          set: setPlan,
+        },
+      },
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    // Shift+Tab #1: read-only -> auto
+    harness.terminal.headless.press('\x1b[Z')
+    await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.prompt.permissionSwitched('Auto')) })
+    expect(currentPreset).toBe('auto')
+
+    // Shift+Tab #2: auto (last preset) -> Plan mode (`plan>` prompt + `plan` footer badge)
+    harness.terminal.headless.press('\x1b[Z')
+    await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.plan.switchedOn(false)) })
+    expect(planActive).toBe(true)
+    await waitForScreen(harness.terminal.headless, 'plan>')
+
+    // Shift+Tab #3: Plan mode -> leaves Plan mode onto first preset (`read-only`) and restores `dsh>`
+    harness.terminal.headless.press('\x1b[Z')
+    await vi.waitFor(() => {
+      expect(harness.transcriptText()).toContain(copy.plan.switchedToPermission('Read only', false))
+    })
+    expect(planActive).toBe(false)
+    expect(currentPreset).toBe('read-only')
+    await waitForScreen(harness.terminal.headless, 'dsh>')
+
+    // Plan mode without permissionPresets toggles Plan mode on and off directly.
+    let soloPlan = false
+    const solo = await lifecycleHarness({
+      services: {
+        planMode: {
+          get: () => ({ active: soloPlan }),
+          set: (_agent: unknown, next: boolean) => {
+            soloPlan = next
+            return 'queued' as const
+          },
+        },
+      },
+    })
+    solo.start()
+    await solo.awaitStarted()
+    solo.terminal.headless.press('\x1b[Z')
+    await vi.waitFor(() => { expect(solo.transcriptText()).toContain(copy.plan.switchedOn(true)) })
+    solo.terminal.headless.press('\x1b[Z')
+    await vi.waitFor(() => { expect(solo.transcriptText()).toContain(copy.plan.switchedOff(true)) })
+  })
+
+  it('unfocuses the composer while a plan-review dock modal is active and switches to auto on option 1', async () => {
+    const setPreset = vi.fn()
+    const harness = await lifecycleHarness({
+      values: {
+        permissions: { currentValue: 'workspace-write' },
+        plan: { active: true, pending: false },
+      },
+      services: {
+        permissionPresets: {
+          catalog: () => ({
+            options: [
+              { value: 'workspace-write', name: 'Workspace write' },
+              { value: 'auto', name: 'Auto' },
+            ],
+          }),
+          set: setPreset,
+        },
+      },
+    })
+    harness.start()
+    await harness.awaitStarted()
+    await waitForScreen(harness.terminal.headless, 'plan>')
+
+    const answerPromise = harness.ctx.waterfall('user-questions/request', {
+      agent: harness.agent.agent,
+      questions: [{
+        id: 'plan-review',
+        header: 'Plan review',
+        question: 'Approve this plan and leave plan mode?',
+        detail: '# Plan\n\n- step one',
+        intent: { kind: 'plan-review', approve: 'Approve' },
+        options: [{ label: 'Approve' }, { label: 'Keep planning' }],
+      }],
+    }, () => Promise.reject(new Error('unhandled')))
+
+    await waitForScreen(harness.terminal.headless, copy.prompt.planApproveAuto)
+    const editor = privateValue(harness.app, 'editor') as { focused: boolean }
+    expect(editor.focused).toBe(false)
+    await waitForScreen(harness.terminal.headless, copy.composer.modalActive)
+
+    // Choose option 1 ("Approve & switch to auto").
+    harness.terminal.headless.press('1')
+    await expect(answerPromise).resolves.toEqual({
+      answers: [{ id: 'plan-review', selected: ['Approve'] }],
+    })
+    expect(setPreset).toHaveBeenCalledWith(harness.session, 'auto')
+    expect(editor.focused).toBe(true)
+
+    // Running turn in Plan mode shows planRunning hint; `/plan` toggles to `/plan off` and refreshes chrome.
+    harness.agent.setStatus('running')
+    harness.ctx.emit('agent/status', { agent: harness.agent.agent, status: 'running' })
+    await waitForScreen(harness.terminal.headless, copy.composer.planRunning)
+
+    harness.agent.setStatus('idle')
+    harness.ctx.emit('agent/status', { agent: harness.agent.agent, status: 'idle' })
+    submitCommand(harness, '/plan')
+    await vi.waitFor(() => {
+      expect(harness.commands.executed).toContain('/plan off')
+    })
+    harness.projections.values.plan = { active: false, pending: false }
+    harness.projections.emit(harness.session)
+    await waitForScreen(harness.terminal.headless, 'dsh>')
+
+    // Without `auto` in permissionPresets (or without permissionPresets), plan review omits auto-switch and `e` runs VISUAL.
+    const previousVisual = process.env.VISUAL
+    process.env.VISUAL = `"${process.execPath}" -e "process.exit(0)"`
+    try {
+      const noAuto = await lifecycleHarness({
+        services: {
+          permissionPresets: {
+            catalog: () => ({ options: [{ value: 'read-only', name: 'Read only' }] }),
+            set: vi.fn(),
+          },
+        },
+      })
+      noAuto.start()
+      await noAuto.awaitStarted()
+      const reviewNoAuto = noAuto.ctx.waterfall('user-questions/request', {
+        agent: noAuto.agent.agent,
+        questions: [{
+          id: 'plan-review',
+          header: 'Plan review',
+          question: 'Approve?',
+          detail: '# Minimal plan\n\n- step 1',
+          intent: { kind: 'plan-review', approve: 'Approve' },
+          options: [{ label: 'Approve' }],
+        }],
+      }, () => Promise.reject(new Error('unhandled')))
+      await waitForScreen(noAuto.terminal.headless, copy.prompt.planApprove)
+      const lines = (await screenLines(noAuto.terminal.headless)).join('\n')
+      expect(lines).not.toContain(copy.prompt.planApproveAuto)
+      noAuto.terminal.headless.press('e')
+      await vi.waitFor(() => {
+        // After the external editor exits, option 1 approves normally.
+      })
+      await new Promise(resolve => setTimeout(resolve, 120))
+      noAuto.terminal.headless.press('1')
+      await expect(reviewNoAuto).resolves.toEqual({
+        answers: [{ id: 'plan-review', selected: ['Approve'] }],
+      })
+
+      const noPresets = await lifecycleHarness()
+      noPresets.start()
+      await noPresets.awaitStarted()
+      const reviewNoPresets = noPresets.ctx.waterfall('user-questions/request', {
+        agent: noPresets.agent.agent,
+        questions: [{
+          id: 'plan-review',
+          header: 'Plan review',
+          question: 'Approve?',
+          detail: '# Solo plan',
+          intent: { kind: 'plan-review', approve: 'Approve' },
+          options: [{ label: 'Approve' }],
+        }],
+      }, () => Promise.reject(new Error('unhandled')))
+      await waitForScreen(noPresets.terminal.headless, copy.prompt.planApprove)
+      noPresets.terminal.headless.press('1')
+      await expect(reviewNoPresets).resolves.toEqual({
+        answers: [{ id: 'plan-review', selected: ['Approve'] }],
+      })
+    } finally {
+      if (previousVisual === undefined) delete process.env.VISUAL
+      else process.env.VISUAL = previousVisual
+    }
+  })
 })

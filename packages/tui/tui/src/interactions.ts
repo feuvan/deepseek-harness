@@ -10,11 +10,10 @@ import type { Component, MarkdownTheme } from '@earendil-works/pi-tui'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-user-approval'
-import type { AskUserQuestionAnswer, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
+import { UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import type {} from '@deepseek-ai/dsh-user-questions'
 import { ApprovalPanel, QuestionPanel } from './components/dialogs.ts'
 import type { Palette } from './palette.ts'
-import { TuiError } from './error.ts'
 
 /** The bottom dock the interaction panels render into. */
 export interface InteractionDock {
@@ -41,6 +40,14 @@ export interface InteractionDeps {
   readonly agent: () => Agent | undefined
   /** Ask for a frame after a panel mutation. */
   readonly requestRender: () => void
+  /** Maximum rows available to a dock panel; defaults to 28. */
+  readonly maxDockRows?: () => number
+  /** Whether `agent`'s Session can switch to the `auto` permission preset on plan approval. */
+  readonly canApprovePlanWithAuto?: (agent: Agent) => boolean
+  /** Switch `agent`'s Session to the `auto` permission preset when chosen in plan review. */
+  readonly approvePlanWithAuto?: (agent: Agent) => void
+  /** Open a reviewed plan's Markdown in `$VISUAL` / `$EDITOR`. */
+  readonly openPlanInEditor?: (markdown: string, signal?: AbortSignal) => Promise<void>
 }
 
 /**
@@ -123,18 +130,30 @@ export function registerQuestionAnswerer(
         settle()
       }
       const onAbort = (): void => {
-        finish(() => { reject(new TuiError('TUI_QUESTION_CANCELLED', 'The question was cancelled before the user answered.')) })
+        finish(() => { reject(new UserQuestionError('The question was cancelled before the user answered.', 'ASK_ABORTED')) })
       }
+      const canApprovePlanWithAuto = deps.canApprovePlanWithAuto
+      const approvePlanWithAuto = deps.approvePlanWithAuto
+      const openPlanInEditor = deps.openPlanInEditor
       const panel = new QuestionPanel(
         request,
         deps.palette,
         deps.markdown,
         (answer) => { finish(() => { resolve(answer) }) },
-        () => { finish(() => { reject(new TuiError('TUI_QUESTION_CANCELLED', 'The user cancelled the question.')) }) },
+        () => { finish(() => { reject(new UserQuestionError('The user cancelled the question.', 'ASK_CANCELLED')) }) },
+        {
+          ...(deps.maxDockRows === undefined ? {} : { maxRows: deps.maxDockRows }),
+          ...(canApprovePlanWithAuto === undefined ? {} : { canApproveAndAuto: () => canApprovePlanWithAuto(agent) }),
+          ...(approvePlanWithAuto === undefined ? {} : { approveAndAuto: () => { approvePlanWithAuto(agent) } }),
+          ...(openPlanInEditor === undefined
+            ? {}
+            : { openInEditor: (markdown: string) => openPlanInEditor(markdown, claim.signal) }),
+          requestRender: deps.requestRender,
+        },
       )
       deps.dock.present(panel)
       cancel = () => {
-        finish(() => { reject(new TuiError('TUI_QUESTION_CANCELLED', 'The user cancelled the question.')) })
+        finish(() => { reject(new UserQuestionError('The user cancelled the question.', 'ASK_CANCELLED')) })
       }
       signal?.addEventListener('abort', onAbort, { once: true })
       const wait = request.wait

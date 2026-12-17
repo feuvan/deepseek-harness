@@ -436,6 +436,7 @@ export class TerminalTranscript {
     const args = parseToolArguments(data.arguments)
     const definition = this.deps.findTool(data.name)
     const view = presenterCall(definition, args)
+      ?? (data.name === 'exit_plan_mode' ? { card: 'generic' as const, title: data.name, rawInput: args } : undefined)
     const block = new ToolCardBlock(data.name, view, this.context)
     this.pendingTools.set(data.callId, { block, args, name: data.name })
     this.appendBlock(block)

@@ -28,8 +28,36 @@ const en = {
     bashContext: 'Bash mode (shared with agent): Enter runs · ! local-only · Esc cancels',
     /** Placeholder shown while `!!` Bash mode is active (terminal-local only). */
     bashLocal: 'Local bash mode (excluded from context): Enter runs · Backspace steps back · Esc cancels',
+    /** Placeholder shown while Plan mode is active and the agent is idle. */
+    planIdle: 'Plan mode (read & design): describe the task · Shift+Tab or /plan leaves',
+    /** Placeholder shown while Plan mode is active and a turn runs. */
+    planRunning: 'Plan mode running: Enter queues for the next turn · Ctrl+C cancels',
+    /** Placeholder shown while a bottom-dock modal owns keyboard focus. */
+    modalActive: 'Complete or press Esc in the panel below.',
     /** Label of the scroll-to-end indicator. */
     scrollToEnd: '↓ Back to bottom · esc',
+  },
+  /** Plan-mode footer badges, card header, and transition notices. */
+  plan: {
+    /** Footer badge while Plan mode is active. */
+    footerActive: 'plan',
+    /** Footer badge while Plan mode is queued for the next step. */
+    footerEntering: 'plan (next step)',
+    /** Footer badge while leaving Plan mode is queued for the next step. */
+    footerLeaving: 'leaving plan',
+    /** Transcript card prefix for a submitted plan. */
+    cardHeader: 'Plan',
+    /** Notice when Shift+Tab enters Plan mode. */
+    switchedOn: (queued: boolean): string =>
+      queued ? 'Entering plan mode (applies from the next step).' : 'Plan mode on.',
+    /** Notice when Shift+Tab leaves Plan mode without a permission preset catalog. */
+    switchedOff: (queued: boolean): string =>
+      queued ? 'Leaving plan mode (applies from the next step).' : 'Plan mode off.',
+    /** Notice when Shift+Tab steps out of Plan mode onto the first permission preset. */
+    switchedToPermission: (label: string, queued: boolean): string =>
+      queued
+        ? `Leaving plan mode (next step) · Permission mode: ${label}`
+        : `Plan mode off · Permission mode: ${label}`,
   },
   /** Interactive `!` / `!!` user Bash execution copy. */
   bash: {
@@ -141,8 +169,40 @@ const en = {
     approveMark: '✓',
     /** Marker before an option that declines a reviewed plan. */
     declineMark: '✗',
+    /** Marker before the inline plan-revision option. */
+    reviseMark: '✎',
+    /** Marker before the discuss-in-chat plan-review option. */
+    discussMark: '↩',
     /** Appended when a plan document is longer than the panel shows. */
     planTruncated: '… plan truncated; scroll the transcript for the full document',
+    /** Action label approving a plan and switching the current Session to `auto`. */
+    planApproveAuto: 'Approve & switch to auto',
+    /** Supporting description for {@link planApproveAuto}. */
+    planApproveAutoDescription: 'Leave plan mode, switch this session to auto, and execute the plan.',
+    /** Localized display label for the standard plan-approval option. */
+    planApprove: 'Approve',
+    /** Supporting description for {@link planApprove}. */
+    planApproveDescription: 'Leave plan mode and execute the plan under the current permission mode.',
+    /** Action label opening the inline revision-feedback prompt in plan review. */
+    planRevise: 'Revise with feedback…',
+    /** Supporting description for {@link planRevise}. */
+    planReviseDescription: 'Stay in plan mode and send your revision notes to the model in this turn.',
+    /** Action label ending the review turn to continue in the composer while keeping plan mode active. */
+    planDiscuss: 'Discuss in chat',
+    /** Supporting description for {@link planDiscuss}. */
+    planDiscussDescription: 'End this turn and stay in plan mode to inspect files or reply in the composer.',
+    /** Hint line while typing inline plan-revision feedback. */
+    planReviseHint: 'Type revision feedback · Enter send to model · Esc back',
+    /** Validation message when inline plan-revision feedback is submitted blank. */
+    planReviseRequired: 'Enter revision feedback, or press Esc to go back.',
+    /** Error shown inside plan review when `$VISUAL` / `$EDITOR` fails. */
+    planEditorFailed: (message: string): string => `Could not open editor: ${message}`,
+    /** Compact hint tokens assembled according to active plan-review capabilities. */
+    planHintSelect: '1-9/↑/↓/Enter select',
+    planHintScroll: 'PgUp/PgDn scroll',
+    planHintRevise: 'r revise',
+    planHintEditor: 'e editor',
+    planHintDiscuss: 'Esc discuss',
     /** Hint line for the custom answer. */
     customHint: 'Type an answer · Enter confirm · Esc back',
     /** Label for the custom answer action. */
@@ -419,7 +479,7 @@ const en = {
       '  Ctrl+R             cycle reasoning visibility',
       '  Ctrl+L             repaint',
       '  Ctrl+V             attach an image from the clipboard',
-      '  Shift+Tab          cycle permission mode',
+      '  Shift+Tab          cycle permission modes and plan mode',
       '  Ctrl+T             cycle reasoning effort',
       '  PgUp/PgDn          scroll the transcript (fullscreen mode pages older history in)',
     ],
@@ -869,7 +929,22 @@ export const chinese: Copy = {
     running: 'Enter 排队到下一轮；Ctrl+C 取消当前轮次。',
     bashContext: 'Bash 模式（结果加入上下文）：Enter 执行 · ! 切为仅本地 · Esc 取消',
     bashLocal: '本地 Bash 模式（不加入上下文）：Enter 执行 · Backspace 返回上一级 · Esc 取消',
+    planIdle: '计划模式（先规划后执行）：描述任务以生成计划 · Shift+Tab 或 /plan 退出',
+    planRunning: '计划模式运行中：Enter 排队到下一轮 · Ctrl+C 取消当前轮次',
+    modalActive: '请在下方浮层完成操作（Esc 返回）。',
     scrollToEnd: '↓ 回到底部 · esc',
+  },
+  plan: {
+    footerActive: '计划模式',
+    footerEntering: '计划模式(下一步)',
+    footerLeaving: '退出计划中',
+    cardHeader: '计划',
+    switchedOn: queued => queued ? '即将进入计划模式（从下一步生效）。' : '已开启计划模式。',
+    switchedOff: queued => queued ? '即将退出计划模式（从下一步生效）。' : '已退出计划模式。',
+    switchedToPermission: (label, queued) =>
+      queued
+        ? `即将退出计划模式（下一步）· 权限模式：${label}`
+        : `已退出计划模式 · 权限模式：${label}`,
   },
   bash: {
     localBadge: '仅本地',
@@ -928,7 +1003,25 @@ export const chinese: Copy = {
     planReviewHint: '↑/↓ 移动 · Enter 选择 · Esc 取消',
     approveMark: '✓',
     declineMark: '✗',
+    reviseMark: '✎',
+    discussMark: '↩',
     planTruncated: '… 计划已截断；可在 transcript 中查看完整文档',
+    planApproveAuto: '批准并切换为 auto 执行',
+    planApproveAutoDescription: '退出计划模式，当前会话切为 auto 并立即执行计划。',
+    planApprove: '批准并按当前权限执行',
+    planApproveDescription: '退出计划模式，按当前权限模式执行计划。',
+    planRevise: '输入修改意见…',
+    planReviseDescription: '留在计划模式，将修改意见发给模型当轮重新规划。',
+    planDiscuss: '返回对话自由讨论',
+    planDiscussDescription: '结束当前轮次并留在计划模式，回到输入框自由输入或执行命令。',
+    planReviseHint: '输入修改意见 · Enter 发给模型修订 · Esc 返回选项',
+    planReviseRequired: '请输入修改意见，或按 Esc 返回。',
+    planEditorFailed: message => `无法打开外部编辑器：${message}`,
+    planHintSelect: '1-9/↑/↓/Enter 选择',
+    planHintScroll: 'PgUp/PgDn 滚读',
+    planHintRevise: 'r 提意见',
+    planHintEditor: 'e 编辑器查看',
+    planHintDiscuss: 'Esc 返回对话',
     customHint: '输入答案 · Enter 确认 · Esc 返回',
     custom: '其他答案…',
     planReview: '计划评审',
@@ -1036,7 +1129,7 @@ export const chinese: Copy = {
       '  Ctrl+R             循环推理显示级别',
       '  Ctrl+L             重绘',
       '  Ctrl+V             从剪贴板附加图片',
-      '  Shift+Tab          循环权限模式',
+      '  Shift+Tab          在权限模式与计划模式之间循环切换',
       '  Ctrl+T             循环推理强度',
       '  PgUp/PgDn          滚动 transcript（fullscreen 模式在顶部载入更早历史）',
     ],

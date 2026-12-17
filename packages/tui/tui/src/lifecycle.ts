@@ -36,7 +36,8 @@ import { readClipboardImage } from './clipboard.ts'
 import { nextReasoningLevel, parseReasoningLevel, REASONING_LEVELS } from './reasoning.ts'
 import { CARD_MODES, nextCardMode, parseCardMode } from './cards.ts'
 import { ModalHost, registerApprovalAnswerer, registerQuestionAnswerer, type InteractionDock } from './interactions.ts'
-import { StatusModel } from './status.ts'
+import { StatusModel, resolvePlanModeStatus, type PlanModeService } from './status.ts'
+import { openMarkdownInExternalEditor } from './external-editor.ts'
 import { resolveLocale } from './locale.ts'
 import { StderrCapture } from './stderr-capture.ts'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -414,9 +415,10 @@ export class TerminalApp {
     this.started = true
     this.stderrCapture = new StderrCapture((line) => { this.transcript?.notice(line) })
     this.stderrCapture.install()
+    this.syncComposerAppearance()
     this.tui?.start()
     this.updateActivity()
-    if (this.editor !== undefined) this.tui?.setFocus(this.editor)
+    if (this.editor !== undefined && !this.hasExclusiveDock()) this.tui?.setFocus(this.editor)
     void this.maybeOnboard()
     void this.checkForUpdates()
   }
@@ -1066,7 +1068,10 @@ export class TerminalApp {
       reasoning: () => this.transcript?.reasoningLevel() ?? 'standard',
       cards: () => this.transcript?.cardsMode() ?? 'collapsed',
       turnStartedAt: () => transcript.turnStartedAt(),
-      requestRender: () => { tui.requestRender() },
+      requestRender: () => {
+        this.syncComposerAppearance()
+        tui.requestRender()
+      },
     })
     this.status = status
     this.modal.onChange = () => { this.updateActivity() }
@@ -1090,6 +1095,12 @@ export class TerminalApp {
       notice: (text) => { this.transcript?.notice(text) },
       busyEnter: () => this.config.busyEnter,
       expandPrompt: text => this.expandPrompt(text),
+      isPlanModeActive: () => this.isPlanModeTargetActive(),
+      onCommandSettled: () => {
+        this.syncComposerAppearance()
+        this.footer?.invalidate()
+        tui.requestRender()
+      },
       choices: {
         efforts: () => this.effortChoices(),
         permissions: () => this.permissionChoices(),
@@ -1164,7 +1175,7 @@ export class TerminalApp {
     })
     this.btwCard = btwCard
     const pending = new PendingStrip(this.palette, () => status.snapshot())
-    const bottom = new BottomPanel()
+    const bottom = new BottomPanel(() => Math.max(16, tui.terminal.rows - 8))
     this.bottom = bottom
     this.bottomList = new BottomList(this.palette, () => { this.syncDock(); tui.requestRender() })
     this.queuePanel = new QueuePanel(this.palette, {
@@ -1382,7 +1393,15 @@ export class TerminalApp {
       markdown,
       /* v8 ignore next -- the question answerer presents request.agent, not this dependency */
       agent: () => this.agent,
-      requestRender: () => { this.tui?.requestRender() },
+      requestRender: () => {
+        this.syncComposerAppearance()
+        this.tui?.requestRender()
+      },
+      /* v8 ignore next -- startTerminal() installs this.tui before subscribe() */
+      maxDockRows: () => Math.max(16, (this.tui?.terminal.rows ?? 36) - 8),
+      canApprovePlanWithAuto: subject => this.canSwitchSessionToAuto(subject),
+      approvePlanWithAuto: (subject) => { this.switchSessionToAuto(subject) },
+      openPlanInEditor: (planMarkdown, signal) => this.openMarkdownInEditor(planMarkdown, signal),
     }, () => this.activeSessionId, this.modal))
     this.disposers.push(registerApprovalAnswerer({
       ctx: this.ctx,
@@ -1466,27 +1485,78 @@ export class TerminalApp {
     })
   }
 
+  /** Whether an exclusive bottom-dock panel currently owns keyboard focus instead of the composer. */
+  private hasExclusiveDock(): boolean {
+    if (this.dockOverlay !== undefined) return this.dockOverlay.consumeAll !== false
+    return this.configPanel !== undefined || this.bottomList?.active === true
+  }
+
+  /** Whether Plan mode is currently active or queued to enter at the next step boundary. */
+  private isPlanModeTargetActive(): boolean {
+    const agent = this.agent
+    /* v8 ignore next -- startTerminal() runs after bindAgent() */
+    if (agent === undefined) return false
+    const projections = this.ctx.get('sessionProjections')
+    const values = projections?.getProjections(agent.session).values
+    const state = resolvePlanModeStatus(this.ctx, agent, values)
+    return state === 'active' || state === 'entering'
+  }
+
+  /** Whether `agent`'s Session can switch to the `auto` permission preset from plan review. */
+  private canSwitchSessionToAuto(_agent: Agent): boolean {
+    const presets = this.ctx.get('permissionPresets')
+    if (presets === undefined) return false
+    const hasAuto = presets.catalog().options.some(option => option.value === 'auto')
+    if (!hasAuto) return false
+    return this.status?.snapshot().permission !== 'auto'
+  }
+
+  /** Switch `agent`'s Session to the `auto` permission preset without changing saved profile defaults. */
+  private switchSessionToAuto(agent: Agent): void {
+    const presets = this.ctx.get('permissionPresets')
+    /* v8 ignore next -- approveAndAuto is offered only when canSwitchSessionToAuto found presets */
+    if (presets === undefined) return
+    presets.set(agent.session, 'auto')
+    this.footer?.invalidate()
+  }
+
+  /** Suspend terminal raw mode, view `markdown` in `$VISUAL` / `$EDITOR`, and restore the screen. */
+  private async openMarkdownInEditor(markdown: string, signal?: AbortSignal): Promise<void> {
+    await openMarkdownInExternalEditor(markdown, {
+      ...(signal === undefined ? {} : { signal }),
+      suspend: () => { this.tui?.stop() },
+      resume: () => {
+        this.tui?.start()
+        this.reanchorInline()
+        this.tui?.renderNow(true)
+      },
+    })
+  }
+
   /** Sync the composer prompt, border color, and placeholder hint with the current mode and Agent state. */
   private syncComposerAppearance(): void {
     const editor = this.editor
     /* v8 ignore next -- applyConfig may fire before startTerminal constructs the editor */
     if (editor === undefined) return
+    let hint: string
     if (this.bashMode === 'context') {
       editor.setPrompt(`${this.palette.warning('!>')} `)
       editor.setBorderColor(text => this.palette.warning(text))
-      editor.setHint(this.palette.dim(copy.composer.bashContext))
-      return
-    }
-    if (this.bashMode === 'local') {
+      hint = copy.composer.bashContext
+    } else if (this.bashMode === 'local') {
       editor.setPrompt(`${this.palette.secondary('!!>')} `)
       editor.setBorderColor(text => this.palette.secondary(text))
-      editor.setHint(this.palette.dim(copy.composer.bashLocal))
-      return
+      hint = copy.composer.bashLocal
+    } else if (this.isPlanModeTargetActive()) {
+      editor.setPrompt(`${this.palette.bold(this.palette.info('plan>'))} `)
+      editor.setBorderColor(text => this.palette.info(text))
+      hint = this.agent?.status === 'running' ? copy.composer.planRunning : copy.composer.planIdle
+    } else {
+      editor.setPrompt(`${this.palette.prompt('dsh>')} `)
+      editor.setBorderColor(text => this.palette.border(text))
+      hint = this.agent?.status === 'running' ? copy.composer.running : copy.composer.idle
     }
-    editor.setPrompt(`${this.palette.prompt('dsh>')} `)
-    editor.setBorderColor(text => this.palette.border(text))
-    const hint = this.agent?.status === 'running' ? copy.composer.running : copy.composer.idle
-    editor.setHint(this.palette.dim(hint))
+    editor.setHint(this.palette.dim(this.hasExclusiveDock() ? copy.composer.modalActive : hint))
   }
 
   /**
@@ -2333,6 +2403,10 @@ export class TerminalApp {
       || this.configPanel !== undefined
       || this.bottomList?.active === true
       || this.completion?.active === true
+    if (this.onboarding === undefined && this.editor !== undefined) {
+      this.tui?.setFocus(this.hasExclusiveDock() ? null : this.editor)
+    }
+    this.syncComposerAppearance()
     if (this.dockVisible && !visible) this.reanchorInline()
     this.dockVisible = visible
   }
@@ -3028,25 +3102,60 @@ export class TerminalApp {
     }
   }
 
-  /** Advance to the next composed permission preset and report it. */
+  /** Advance through composed permission presets and Plan mode (`Shift+Tab`). */
   private cyclePermission(): void {
     const presets = this.ctx.get('permissionPresets')
+    const planMode = this.ctx.get('planMode') as PlanModeService | undefined
     const agent = this.agent
-    if (presets === undefined || agent === undefined) {
+    if (agent === undefined || (presets === undefined && planMode === undefined)) {
       this.transcript?.notice(copy.prompt.permissionUnavailable)
       return
     }
-    const choices = this.permissionChoices()
-    if (choices.length === 0) {
+    const choices = presets === undefined ? [] : this.permissionChoices()
+    if (choices.length === 0 && planMode === undefined) {
       this.transcript?.notice(copy.prompt.permissionUnavailable)
+      return
+    }
+    if (choices.length === 0 && planMode !== undefined) {
+      const currentPlan = planMode.get(agent)
+      const nextActive = !(currentPlan.pending ?? currentPlan.active)
+      const outcome = planMode.set(agent, nextActive)
+      this.syncComposerAppearance()
+      this.footer?.invalidate()
+      this.tui?.requestRender()
+      const queued = outcome === 'queued'
+      this.transcript?.notice(nextActive ? copy.plan.switchedOn(queued) : copy.plan.switchedOff(queued))
+      return
+    }
+    if (planMode !== undefined && this.isPlanModeTargetActive()) {
+      const first = choices[0]
+      /* v8 ignore next -- choices.length > 0 was proven above */
+      if (first === undefined) return
+      const outcome = planMode.set(agent, false)
+      /* v8 ignore next -- choices is non-empty only when presets is defined */
+      presets?.set(agent.session, first.value)
+      this.syncComposerAppearance()
+      this.footer?.invalidate()
+      this.tui?.requestRender()
+      this.transcript?.notice(copy.plan.switchedToPermission(first.label, outcome === 'queued'))
       return
     }
     const current = this.status?.snapshot().permission
     const index = choices.findIndex(item => item.value === current)
+    if (planMode !== undefined && index === choices.length - 1) {
+      const outcome = planMode.set(agent, true)
+      this.syncComposerAppearance()
+      this.footer?.invalidate()
+      this.tui?.requestRender()
+      this.transcript?.notice(copy.plan.switchedOn(outcome === 'queued'))
+      return
+    }
     const next = choices[(index + 1) % choices.length]
     /* v8 ignore next -- a non-empty list always has a next entry */
     if (next === undefined) return
-    presets.set(agent.session, next.value)
+    /* v8 ignore next -- choices is non-empty only when presets is defined */
+    presets?.set(agent.session, next.value)
+    this.syncComposerAppearance()
     this.footer?.invalidate()
     this.tui?.requestRender()
     this.transcript?.notice(copy.prompt.permissionSwitched(next.label))

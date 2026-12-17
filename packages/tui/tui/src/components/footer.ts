@@ -9,6 +9,9 @@ import { copy } from '../copy.ts'
 import { displayText } from '../display-text.ts'
 import type { Palette } from '../palette.ts'
 
+/** Visible plan-mode transition state for the composer and footer. */
+export type PlanModeStatus = 'active' | 'entering' | 'leaving'
+
 /** One immutable snapshot of the values the footer shows. */
 export interface FooterSnapshot {
   /** Effective working directory. */
@@ -35,6 +38,8 @@ export interface FooterSnapshot {
   readonly contextPercent: number | undefined
   /** Current permission preset. */
   readonly permission: string | undefined
+  /** Active or pending Plan mode badge; omitted when Plan mode is inactive. */
+  readonly planMode?: PlanModeStatus
   /** Agent status label. */
   readonly status: string
   /**
@@ -88,6 +93,13 @@ export class Footer implements Component {
     if (state.cacheRate !== undefined) segments.push(segment('cache', palette.dim(`cache ${String(Math.round(state.cacheRate * 100))}%`)))
     if (state.contextPercent !== undefined) segments.push(segment('ctx', palette.dim(`ctx ${String(Math.round(state.contextPercent * 100))}%`)))
     if (state.permission !== undefined) segments.push(segment('permission', palette.dim(displayText(state.permission))))
+    if (state.planMode === 'active') {
+      segments.push(segment('plan', palette.info(displayText(copy.plan.footerActive))))
+    } else if (state.planMode === 'entering') {
+      segments.push(segment('plan', palette.info(displayText(copy.plan.footerEntering))))
+    } else if (state.planMode === 'leaving') {
+      segments.push(segment('plan', palette.dim(displayText(copy.plan.footerLeaving))))
+    }
     let status: string
     if (state.status !== copy.status.running) status = palette.dim(state.status)
     else status = state.statusPhase === undefined ? palette.warning(state.status) : palette.sweep(state.status, state.statusPhase)

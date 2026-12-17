@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { visibleWidth } from '@earendil-works/pi-tui'
 import type { AskUserQuestionAnswer, AskUserQuestionItem, AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
-import { ApprovalPanel, QuestionPanel, TextPanel } from '../../src/components/dialogs.ts'
+import {
+  ApprovalPanel, ConfirmPanel, QuestionPanel, TextPanel, type QuestionPanelOptions,
+} from '../../src/components/dialogs.ts'
 import { copy } from '../../src/copy.ts'
 import { createMarkdownTheme } from '../../src/markdown.ts'
 import { createPalette } from '../../src/palette.ts'
@@ -28,7 +30,7 @@ interface QuestionHarness {
 /** @returns a question panel over fixed questions and recording callbacks. */
 function questionPanel(
   questions: readonly AskUserQuestionItem[],
-  options: { color?: boolean } = {},
+  options: { color?: boolean; panelOptions?: QuestionPanelOptions } = {},
 ): QuestionHarness {
   const palette = createPalette(options.color ?? false)
   const answers: AskUserQuestionAnswer[] = []
@@ -39,6 +41,7 @@ function questionPanel(
     createMarkdownTheme(palette),
     (answer) => { answers.push(answer) },
     () => { state.cancels += 1 },
+    options.panelOptions,
   )
   return { panel, answers, state }
 }
@@ -396,7 +399,7 @@ describe('QuestionPanel question flow', () => {
 })
 
 describe('QuestionPanel plan review', () => {
-  /** @returns a plan-review question with approve/decline options and detail. */
+  /** @returns a plan-review question with approve/keep-planning options and detail. */
   function planQuestion(overrides: Partial<AskUserQuestionItem> = {}): AskUserQuestionItem {
     return {
       id: 'plan',
@@ -404,12 +407,12 @@ describe('QuestionPanel plan review', () => {
       header: 'Plan',
       intent: { kind: 'plan-review', approve: 'Approve' },
       detail: '## Implementation plan\n\n1. add the renderer\n2. cover it',
-      options: [{ label: 'Approve' }, { label: 'Decline', description: 'ask for changes' }],
+      options: [{ label: 'Approve' }, { label: 'Keep planning', description: 'ask for changes' }],
       ...overrides,
     }
   }
 
-  it('renders the plan title, framed detail, verdict marks, and hint', () => {
+  it('renders the plan title, framed detail, numbered action rows, and active description', () => {
     const { panel } = questionPanel([planQuestion()])
 
     const lines = rendered(panel).map(line => line.trimEnd())
@@ -418,11 +421,23 @@ describe('QuestionPanel plan review', () => {
     expect(lines).toContain('Approve this plan?')
     expect(lines.join('\n')).toContain('Implementation plan')
     expect(lines.join('\n')).toContain('add the renderer')
-    expect(lines).toContain(' ❯ ✓ Approve')
-    expect(lines).toContain('   ✗ Decline')
-    expect(lines).toContain('   ask for changes')
-    expect(lines.at(-1)).toBe(` ${copy.prompt.planReviewHint}`)
-    expect(lines.join('\n')).not.toContain(copy.prompt.custom)
+    expect(lines).toContain(` ❯ 1. ✓ ${copy.prompt.planApprove}`)
+    expect(lines).toContain(`      ${copy.prompt.planApproveDescription}`)
+    expect(lines).toContain(`   2. ✎ ${copy.prompt.planRevise}`)
+    expect(lines).toContain(`   3. ↩ ${copy.prompt.planDiscuss}`)
+    expect(lines.at(-1)).toBe(
+      ` ${copy.prompt.planHintSelect} · ${copy.prompt.planHintRevise} · ${copy.prompt.planHintDiscuss}`,
+    )
+  })
+
+  it('deduplicates a redundant "Plan review" header while preserving batch progress', () => {
+    const { panel } = questionPanel([
+      planQuestion({ header: 'Plan review' }),
+      planQuestion({ id: 'plan-2', header: '' }),
+    ])
+    expect(rendered(panel)[0]).toBe('Plan review 1/2')
+    panel.handleInput(KEY.enter)
+    expect(rendered(panel)[0]).toBe('Plan review 2/2')
   })
 
   it('frames the rendered plan detail with border rules', () => {
@@ -438,71 +453,211 @@ describe('QuestionPanel plan review', () => {
     expect(lines[firstOption - 2]).toBe('─'.repeat(40))
   })
 
-  it('styles the approve mark as success and the decline mark as an error', () => {
+  it('styles the approve, revise, and discuss marks through the palette', () => {
     const { panel } = questionPanel([planQuestion()], { color: true })
 
     const text = panel.render(80).join('\n')
 
     expect(text).toContain('\u001b[32m✓\u001b[39m')
-    expect(text).toContain('\u001b[31m✗\u001b[39m')
+    expect(text).toContain('\u001b[33m✎\u001b[39m')
+    expect(text).toContain('\u001b[34m↩\u001b[39m')
   })
 
-  it('hides the custom answer row for plan review', () => {
-    const { panel } = questionPanel([planQuestion()])
-
-    panel.handleInput(KEY.down)
-
-    const lines = rendered(panel).map(line => line.trimEnd())
-    expect(lines).toContain('   ✓ Approve')
-    expect(lines).toContain(' ❯ ✗ Decline')
-    expect(lines.join('\n')).not.toContain(copy.prompt.custom)
-  })
-
-  it('wraps the plan-review cursor within the option rows only', () => {
+  it('wraps the cursor across the synthesized plan-review action rows with arrows and j/k', () => {
     const { panel } = questionPanel([planQuestion()])
 
     panel.handleInput(KEY.up)
-    expect(rendered(panel).map(line => line.trimEnd())).toContain(' ❯ ✗ Decline')
+    expect(rendered(panel).map(line => line.trimEnd())).toContain(` ❯ 3. ↩ ${copy.prompt.planDiscuss}`)
     panel.handleInput(KEY.down)
-    expect(rendered(panel).map(line => line.trimEnd())).toContain(' ❯ ✓ Approve')
+    expect(rendered(panel).map(line => line.trimEnd())).toContain(` ❯ 1. ✓ ${copy.prompt.planApprove}`)
+    panel.handleInput('j')
+    expect(rendered(panel).map(line => line.trimEnd())).toContain(` ❯ 2. ✎ ${copy.prompt.planRevise}`)
+    panel.handleInput('k')
+    expect(rendered(panel).map(line => line.trimEnd())).toContain(` ❯ 1. ✓ ${copy.prompt.planApprove}`)
   })
 
-  it('selects the approve label unchanged', () => {
+  it('selects the approve label and offers "Approve & switch to auto" when available', () => {
     const { panel, answers } = questionPanel([planQuestion()])
-
     panel.handleInput(KEY.enter)
-
     expect(answers).toEqual([{ answers: [{ id: 'plan', selected: ['Approve'] }] }])
+
+    let switchedToAuto = 0
+    let canAuto = true
+    const withAuto = questionPanel([planQuestion({
+      intent: { kind: 'plan-review', approve: 'Ship it' },
+      options: [{ label: 'Ship it', description: 'Deploy immediately.' }],
+    })], {
+      panelOptions: {
+        canApproveAndAuto: () => canAuto,
+        approveAndAuto: () => { switchedToAuto += 1 },
+      },
+    })
+    const lines = rendered(withAuto.panel).map(line => line.trimEnd())
+    expect(lines).toContain(` ❯ 1. ✓ ${copy.prompt.planApproveAuto}`)
+    expect(lines).toContain('   2. ✓ Ship it')
+    withAuto.panel.handleInput(KEY.up)
+    canAuto = false
+    // When `canApproveAndAuto` drops to false, out-of-range cursor resets cleanly to row 0.
+    expect(rendered(withAuto.panel).map(line => line.trimEnd())).toContain(' ❯ 1. ✓ Ship it')
+    canAuto = true
+    withAuto.panel.handleInput('1')
+    expect(switchedToAuto).toBe(1)
+    expect(withAuto.answers).toEqual([{ answers: [{ id: 'plan', selected: ['Ship it'] }] }])
   })
 
-  it('selects the decline label unchanged', () => {
+  it('submits inline revision feedback via Enter, r/c shortcut, or digit, and rejects blank feedback', () => {
     const { panel, answers } = questionPanel([planQuestion()])
 
-    panel.handleInput(KEY.down)
+    panel.handleInput('r')
+    expect(rendered(panel).at(-1)).toBe(` ${copy.prompt.planReviseHint}`)
     panel.handleInput(KEY.enter)
+    expect(answers).toEqual([])
+    expect(rendered(panel).join('\n')).toContain(copy.prompt.planReviseRequired)
 
-    expect(answers).toEqual([{ answers: [{ id: 'plan', selected: ['Decline'] }] }])
+    panel.handleInput(KEY.escape)
+    expect(rendered(panel).join('\n')).not.toContain(copy.prompt.planReviseRequired)
+
+    panel.handleInput('2')
+    for (const ch of '  keep vite on 7.x  ') panel.handleInput(ch)
+    panel.handleInput(KEY.enter)
+    expect(answers).toEqual([{
+      answers: [{ id: 'plan', selected: ['Keep planning'], custom: 'keep vite on 7.x' }],
+    }])
+
+    // Without a separate decline option (or with undefined options), custom feedback submits an empty selected list.
+    const { options: _omittedOptions, ...noOptionsPlan } = planQuestion()
+    const approveOnly = questionPanel([noOptionsPlan])
+    approveOnly.panel.handleInput('c')
+    for (const ch of 'split into 2 PRs') approveOnly.panel.handleInput(ch)
+    approveOnly.panel.handleInput(KEY.enter)
+    expect(approveOnly.answers).toEqual([{
+      answers: [{ id: 'plan', selected: [], custom: 'split into 2 PRs' }],
+    }])
   })
 
-  it('renders a plan review without detail and without the custom row', () => {
+  it('dismisses the review for chat discussion from row 3 or Escape', () => {
+    const viaRow = questionPanel([planQuestion()])
+    viaRow.panel.handleInput('3')
+    expect(viaRow.state.cancels).toBe(1)
+
+    const viaEsc = questionPanel([planQuestion()])
+    viaEsc.panel.handleInput(KEY.escape)
+    expect(viaEsc.state.cancels).toBe(1)
+  })
+
+  it('renders a plan review without detail and shows remaining countdown when timed', () => {
     const { detail: _detail, ...withoutDetail } = planQuestion()
     const { panel } = questionPanel([withoutDetail])
+    panel.setRemaining(4200)
     const lines = rendered(panel)
 
     expect(lines.join('\n')).not.toContain('─')
-    expect(lines.join('\n')).not.toContain(copy.prompt.custom)
-    expect(lines.at(-1)).toBe(` ${copy.prompt.planReviewHint}`)
+    expect(lines.at(-2)).toBe(
+      ` ${copy.prompt.planHintSelect} · ${copy.prompt.planHintRevise} · ${copy.prompt.planHintDiscuss}`,
+    )
+    expect(lines.at(-1)).toContain('5s left')
   })
 
-  it('truncates a plan longer than the review panel shows', () => {
+  it('keeps the panel within maxRows and scrolls long plans with page, half-page, home/end, and wheel keys', () => {
     const detail = Array.from({ length: 40 }, (_, index) => `- plan step ${String(index + 1)}`).join('\n')
-    const { panel } = questionPanel([planQuestion({ detail })])
+    const { panel } = questionPanel([planQuestion({ detail })], {
+      panelOptions: { maxRows: () => 20 },
+    })
 
-    const lines = rendered(panel).map(line => line.trimEnd())
+    const initial = rendered(panel).map(line => line.trimEnd())
+    expect(initial.length).toBeLessThanOrEqual(20)
+    expect(initial.some(line => line.includes('plan step 1'))).toBe(true)
+    expect(initial.some(line => line.includes('↓ '))).toBe(true)
+    expect(initial).toContain(` ❯ 1. ✓ ${copy.prompt.planApprove}`)
+    expect(initial.at(-1)).toContain(copy.prompt.planHintScroll)
 
-    expect(lines.join('\n')).toContain(copy.prompt.planTruncated)
-    expect(lines.some(line => line.includes('plan step 24'))).toBe(true)
-    expect(lines.some(line => line.includes('plan step 25'))).toBe(false)
+    panel.handleInput(KEY.pageDown)
+    const afterPageDown = rendered(panel)
+    expect(afterPageDown.length).toBeLessThanOrEqual(20)
+    expect(afterPageDown.some(line => line.includes('↑ '))).toBe(true)
+
+    panel.handleInput(KEY.pageUp)
+    expect(rendered(panel).some(line => line.includes('plan step 1'))).toBe(true)
+
+    panel.handleInput('\u0004') // Ctrl+D
+    expect(rendered(panel).some(line => line.includes('↑ '))).toBe(true)
+    panel.handleInput('\u0015') // Ctrl+U
+    expect(rendered(panel).some(line => line.includes('plan step 1'))).toBe(true)
+
+    panel.handleInput('\x1b[<65;10;10M') // wheel down
+    expect(rendered(panel).some(line => line.includes('↑ '))).toBe(true)
+    panel.handleInput('\x1b[<64;10;10M') // wheel up
+    expect(rendered(panel).some(line => line.includes('plan step 1'))).toBe(true)
+
+    panel.handleInput('G')
+    const atEnd = rendered(panel)
+    expect(atEnd.length).toBeLessThanOrEqual(20)
+    expect(atEnd.some(line => line.includes('plan step 40'))).toBe(true)
+    expect(atEnd.some(line => line.includes('↓ '))).toBe(false)
+
+    // Scrolling up one page from the end lands mid-document (next > 1) before jumping home.
+    panel.handleInput(KEY.pageUp)
+    expect(rendered(panel).some(line => line.includes('↑ '))).toBe(true)
+
+    panel.handleInput('g')
+    expect(rendered(panel).some(line => line.includes('plan step 1'))).toBe(true)
+  })
+
+  it('opens the plan in an external editor on e, ignores input while busy, and surfaces failures', async () => {
+    let finishEditor!: () => void
+    const opened: string[] = []
+    const repaints = { count: 0 }
+    const { panel, answers } = questionPanel([planQuestion()], {
+      panelOptions: {
+        openInEditor: markdown => new Promise<void>((resolve) => {
+          opened.push(markdown)
+          finishEditor = resolve
+        }),
+        requestRender: () => { repaints.count += 1 },
+      },
+    })
+
+    expect(rendered(panel).at(-1)).toContain(copy.prompt.planHintEditor)
+    panel.handleInput('e')
+    expect(opened).toEqual(['## Implementation plan\n\n1. add the renderer\n2. cover it'])
+    // Input while editorBusy is true is ignored.
+    panel.handleInput('1')
+    expect(answers).toEqual([])
+    finishEditor()
+    await Promise.resolve()
+    expect(repaints.count).toBe(1)
+
+    const failing = questionPanel([planQuestion()], {
+      panelOptions: {
+        openInEditor: () => Promise.reject(new Error('spawn code ENOENT')),
+        requestRender: () => { repaints.count += 1 },
+      },
+    })
+    failing.panel.handleInput('e')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(rendered(failing.panel).join('\n')).toContain('Could not open editor: spawn code ENOENT')
+
+    const stringFail = questionPanel([planQuestion()], {
+      panelOptions: {
+        openInEditor: () => ({
+          then: (_onFulfilled: unknown, onRejected?: (reason: unknown) => unknown) => {
+            onRejected?.('raw failure')
+            return Promise.resolve()
+          },
+        } as Promise<void>),
+      },
+    })
+    stringFail.panel.handleInput('e')
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(rendered(stringFail.panel).join('\n')).toContain('Could not open editor: raw failure')
+
+    // Unrelated keys and out-of-range digits are ignored.
+    failing.panel.handleInput('9')
+    failing.panel.handleInput('z')
+    failing.panel.invalidate()
+    expect(failing.answers).toEqual([])
   })
 })
 
@@ -653,6 +808,31 @@ describe('TextPanel', () => {
   })
   it('has no cached state to invalidate', () => {
     const { panel } = textPanel()
+    expect(() => { panel.invalidate() }).not.toThrow()
+  })
+})
+
+describe('ConfirmPanel', () => {
+  it('toggles between cancel and confirm, settles on Enter or Escape, and ignores unrelated keys', () => {
+    const decisions: boolean[] = []
+    const panel = new ConfirmPanel({
+      title: 'Disable Team mode?',
+      lines: ['Existing subagents will stay readable.'],
+      confirmLabel: 'Disable',
+      cancelLabel: 'Keep',
+      palette: createPalette(false),
+      onDecision: (confirmed) => { decisions.push(confirmed) },
+    })
+
+    expect(rendered(panel).join('\n')).toContain('❯ Keep     Disable')
+    panel.handleInput('x')
+    expect(decisions).toEqual([])
+    panel.handleInput('\t')
+    expect(rendered(panel).join('\n')).toContain('  Keep   ❯ Disable')
+    panel.handleInput(KEY.enter)
+    expect(decisions).toEqual([true])
+    panel.handleInput(KEY.escape)
+    expect(decisions).toEqual([true, false])
     expect(() => { panel.invalidate() }).not.toThrow()
   })
 })

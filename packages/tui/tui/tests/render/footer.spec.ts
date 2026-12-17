@@ -212,4 +212,20 @@ describe('Footer', () => {
     const component = footer(completeSnapshot())
     expect(() => { component.invalidate() }).not.toThrow()
   })
+
+  it('renders active, entering, and leaving Plan-mode badges and preserves them under narrow widths', () => {
+    const active = footer(completeSnapshot({ planMode: 'active' }), true).render(160)[1] ?? ''
+    expect(active).toContain(`${ESC}[34m${copy.plan.footerActive}${ESC}[39m`)
+
+    const entering = secondLine(completeSnapshot({ planMode: 'entering' }), 160)
+    expect(entering).toContain(`· ${copy.plan.footerEntering} ·`)
+
+    const leaving = footer(completeSnapshot({ planMode: 'leaving' }), true).render(160)[1] ?? ''
+    expect(leaving).toContain(`${ESC}[2m${copy.plan.footerLeaving}${ESC}[22m`)
+
+    // Even when optional segments drop, the plan badge survives next to permission and status.
+    const narrow = secondLine(completeSnapshot({ planMode: 'active' }), 90)
+    expect(narrow).not.toContain('cards')
+    expect(narrow).toContain(copy.plan.footerActive)
+  })
 })

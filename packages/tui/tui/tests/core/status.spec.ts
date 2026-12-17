@@ -358,4 +358,42 @@ describe('StatusModel', () => {
     const { model } = statusModel()
     expect(() => { model.dispose() }).not.toThrow()
   })
+
+  it('resolves Plan-mode status from ctx.planMode or the plan Session projection', async () => {
+    const harness = await statusHarness({
+      values: { plan: { active: true, pending: false } },
+    })
+    const { model } = statusModel({
+      ctx: harness.ctx,
+      agent: () => harness.agent.agent,
+      selection: selectionRef({ provider: 'test', model: 'test-model' }),
+    })
+    expect(model.snapshot().planMode).toBe('active')
+
+    harness.projections.values.plan = { active: false, pending: true }
+    expect(model.snapshot().planMode).toBe('entering')
+
+    harness.projections.values.plan = { active: true, pending: true }
+    expect(model.snapshot().planMode).toBe('leaving')
+
+    harness.projections.values.plan = { active: false, pending: false }
+    expect(model.snapshot().planMode).toBeUndefined()
+
+    // When `ctx.planMode` is composed on the host, its live pending state takes precedence.
+    let hostState: { active: boolean; pending?: boolean } = { active: true }
+    harness.ctx.provide('planMode', {
+      get: () => hostState,
+      set: () => 'committed',
+    })
+    expect(model.snapshot().planMode).toBe('active')
+
+    hostState = { active: false, pending: true }
+    expect(model.snapshot().planMode).toBe('entering')
+
+    hostState = { active: true, pending: false }
+    expect(model.snapshot().planMode).toBe('leaving')
+
+    hostState = { active: false }
+    expect(model.snapshot().planMode).toBeUndefined()
+  })
 })

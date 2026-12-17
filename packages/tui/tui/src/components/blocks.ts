@@ -548,6 +548,9 @@ export class ToolCardBlock implements Component {
   }
 
   private buildLines(width: number, mode: CardMode): string[] {
+    if (this.name === 'exit_plan_mode') {
+      return this.buildPlanCardLines(width)
+    }
     if (mode === 'hidden') return []
     const palette = this.context.palette
     const glyph = this.settled ? '●' : '○'
@@ -564,6 +567,71 @@ export class ToolCardBlock implements Component {
       lines.push(`  ${palette.dim(copy.notice.hiddenLines(collector.count - collector.visible.length))}`)
     }
     return lines
+  }
+
+  /**
+   * Render an `exit_plan_mode` deliverable in full Markdown regardless of the
+   * tool-card collapse/hide setting so submitted plans remain readable in the
+   * transcript alongside or after plan review.
+   */
+  private buildPlanCardLines(width: number): string[] {
+    const palette = this.context.palette
+    const glyph = this.settled ? '●' : '○'
+    let tone: 'error' | 'success' | 'warning' = 'warning'
+    if (this.failed) tone = 'error'
+    else if (this.settled) tone = 'success'
+    const planText = this.extractPlanMarkdown()
+    const rawTitle = this.call?.title
+    const callTitle = rawTitle !== undefined && rawTitle !== '' && rawTitle !== 'exit_plan_mode'
+      ? rawTitle
+      : undefined
+    const heading = callTitle ?? firstPlanHeading(planText) ?? this.result?.title
+    const header = `${glyph} ${copy.plan.cardHeader}${heading === undefined ? '' : ` · ${displayText(heading)}`}`
+    const lines = [palette[tone](truncateToWidth(header, width))]
+    const inner = Math.max(1, width - 2)
+    if (planText !== '') {
+      const rendered = new Markdown(displayText(planText), 0, 0, this.context.markdown).render(inner)
+      for (const line of rendered.slice(0, MAX_BODY_LINES)) {
+        lines.push(`  ${line}`)
+      }
+    }
+    if (this.settled) {
+      const outcomeCollector: BodyCollector = {
+        visible: [],
+        visibleLimit: MAX_BODY_LINES,
+        maxCount: MAX_BODY_LINES,
+        count: 0,
+      }
+      if (this.result?.card === 'generic') {
+        collectContentLines(this.result.content ?? this.rawResult, inner, outcomeCollector)
+      } else {
+        collectContentLines(this.rawResult, inner, outcomeCollector)
+      }
+      if (this.errorText !== undefined) collectWrappedPlain(displayText(this.errorText), inner, outcomeCollector)
+      if (outcomeCollector.visible.length > 0) {
+        if (planText !== '') lines.push('')
+        for (const line of outcomeCollector.visible) lines.push(`  ${palette.dim(line)}`)
+      }
+    }
+    return lines
+  }
+
+  /** Extract the submitted plan Markdown from either a presented call view or raw fallback arguments. */
+  private extractPlanMarkdown(): string {
+    if (this.call?.card !== 'generic') return ''
+    if (this.call.content !== undefined) {
+      const parts: string[] = []
+      for (const block of this.call.content) {
+        if (block.type === 'text' && block.text !== '') parts.push(block.text)
+      }
+      if (parts.length > 0) return parts.join('\n')
+    }
+    const raw = this.call.rawInput
+    if (typeof raw === 'object' && raw !== null && 'plan' in raw) {
+      const plan = (raw as { readonly plan?: unknown }).plan
+      if (typeof plan === 'string') return plan
+    }
+    return ''
   }
 
   private title(): string | undefined {
@@ -653,6 +721,15 @@ export class ToolCardBlock implements Component {
       }
     }
   }
+}
+
+/** Return the first Markdown heading of `plan` when present. */
+function firstPlanHeading(plan: string): string | undefined {
+  for (const line of plan.split('\n')) {
+    const match = /^#{1,6}\s+(.+?)\s*$/u.exec(line)
+    if (match?.[1] !== undefined) return match[1]
+  }
+  return undefined
 }
 
 /**

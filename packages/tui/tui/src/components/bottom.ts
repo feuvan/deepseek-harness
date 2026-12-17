@@ -36,12 +36,12 @@ const DEFAULT_MAX_LINES = 16
  */
 export class BottomPanel implements Component {
   private content: Component | undefined
-  private readonly maxLines: number
+  private readonly maxLines: number | (() => number)
 
   /**
-   * @param maxLines - maximum dock lines kept for one surface.
+   * @param maxLines - maximum dock lines kept for one surface, or a reader computing it from terminal rows.
    */
-  constructor(maxLines: number = DEFAULT_MAX_LINES) {
+  constructor(maxLines: number | (() => number) = DEFAULT_MAX_LINES) {
     this.maxLines = maxLines
   }
 
@@ -64,7 +64,8 @@ export class BottomPanel implements Component {
    * @returns the surface lines, or an empty list when closed.
    */
   render(width: number): string[] {
-    return this.content?.render(width).slice(0, this.maxLines) ?? []
+    const limit = Math.max(1, typeof this.maxLines === 'function' ? this.maxLines() : this.maxLines)
+    return this.content?.render(width).slice(0, limit) ?? []
   }
 
   /** Drop cached renderer state on the active surface. */

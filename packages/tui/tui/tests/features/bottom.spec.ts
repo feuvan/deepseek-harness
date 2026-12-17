@@ -52,12 +52,19 @@ describe('BottomPanel', () => {
     expect(visibleLines(rendered).at(-1)).toBe('line 15')
   })
 
-  it('honours an explicit line budget', () => {
+  it('honours an explicit line budget and a dynamic line-budget reader', () => {
     const panel = new BottomPanel(2)
 
     panel.setContent(contentDouble(['a', 'b', 'c']))
 
     expect(panel.render(80)).toHaveLength(2)
+
+    let budget = 3
+    const dynamic = new BottomPanel(() => budget)
+    dynamic.setContent(contentDouble(['a', 'b', 'c', 'd', 'e']))
+    expect(dynamic.render(80)).toHaveLength(3)
+    budget = 5
+    expect(dynamic.render(80)).toHaveLength(5)
   })
 
   it('closes when the surface is cleared', () => {

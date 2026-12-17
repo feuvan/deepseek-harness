@@ -16,6 +16,7 @@ export type TuiErrorCode =
   | 'TUI_QUESTION_CANCELLED'
   | 'TUI_ACCOUNT_QUERY_TIMEOUT'
   | 'TUI_MISSING_ROUTE'
+  | 'TUI_EXTERNAL_EDITOR_FAILED'
 
 /** Operational or composition failure raised by `@deepseek-ai/dsh-tui`. */
 export class TuiError extends HarnessError {
