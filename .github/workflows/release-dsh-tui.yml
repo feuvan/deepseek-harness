@@ -270,7 +270,7 @@ jobs:
               https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz \
               -o "$rc_tmp/rcodesign.tar.gz"
             tar -xzf "$rc_tmp/rcodesign.tar.gz" -C "$rc_tmp"
-            found_rc="$(find "$rc_tmp" -type f -name rcodesign | head -n 1)"
+            found_rc="$(find "$rc_tmp" -type f -name rcodesign -print -quit)"
             [ -n "$found_rc" ] || { echo "::error::rcodesign binary missing from archive"; exit 1; }
             install -m 0755 "$found_rc" "$rcodesign_cached"
             rm -rf "$rc_tmp"
@@ -612,7 +612,7 @@ jobs:
           highlights="$(printf '%s' "$CUSTOM_NOTES" | sed '/^[[:space:]]*$/d' || true)"
           if [ -z "$highlights" ]; then
             if [ -n "$PREV_TAG" ]; then
-              highlights="$(git log --no-merges --format='- %s (`%h`)' "${PREV_TAG}..refs/tags/${TAG}" | head -n 25)"
+              highlights="$(git log -n 25 --first-parent --format='- %s (`%h`)' "${PREV_TAG}..refs/tags/${TAG}")"
             fi
             if [ -z "$highlights" ]; then
               highlights="- Built prebuilt standalone TUI runtime from commit \`${COMMIT}\` (upstream product version \`${PRODUCT_VERSION}\`)."
@@ -766,7 +766,7 @@ jobs:
 
           commit_bullets=""
           if [ -n "$PREV_TAG" ]; then
-            commit_bullets="$(git log --no-merges --format='- %s (`%h`)' "${PREV_TAG}..refs/tags/${TAG}" | head -n 15 || true)"
+            commit_bullets="$(git log -n 15 --first-parent --format='- %s (`%h`)' "${PREV_TAG}..refs/tags/${TAG}")"
           fi
           export COMMIT_BULLETS="$commit_bullets"
 
