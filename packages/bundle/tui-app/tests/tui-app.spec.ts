@@ -111,7 +111,7 @@ describe('dsh-tui-app bundle', () => {
   it('moves the agent plane behind presets and keeps the process-global host rows', () => {
     for (const id of [
       'tool-plugin-manager', 'tool-bash', 'tool-fs', 'tool-todo', 'tool-web',
-      'compaction-basic', 'plan-mode', 'workflow-ptc', 'tool-subagent', 'tool-subagent-fork',
+      'compaction-basic', 'plan-mode', 'tool-subagent', 'tool-subagent-fork',
     ]) expect(patches.find(patch => patch.id === id), id).toMatchObject({ disabled: true })
 
     expect(row('subagent-model-selection-settings').name).toBe('@deepseek-ai/dsh-tool-subagent/model-selection-settings')

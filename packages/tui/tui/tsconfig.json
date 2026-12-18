@@ -21,7 +21,7 @@
       "path": "../../../packages/account/deepseek-account"
     },
     {
-      "path": "../../../packages/host/webserver"
+      "path": "../../../packages/host/webserver/tsconfig.host.json"
     },
     {
       "path": "../../../vendor/cordis"
@@ -42,10 +42,10 @@
       "path": "../../boot/plugin-manager"
     },
     {
-      "path": "../../compaction/compaction"
+      "path": "../../compaction/compaction/tsconfig.host.json"
     },
     {
-      "path": "../../context/file-reference"
+      "path": "../../context/file-reference/tsconfig.host.json"
     },
     {
       "path": "../../core/agent"
