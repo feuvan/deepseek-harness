@@ -95,7 +95,7 @@ patch 按顺序插入五个界面条目。`tui-startup`（`./startup` 入口）�
 
 - **Schedule 工具需要 Web host。** preset 声明逐字复制自 Web，而 Web 的 `schedule` host 条目依赖 API session controller；终端不组装该 controller，因此 preset 的 `tool-schedule` 条目在这里不会注册工具。
 - **preset 组装是副本。** `presets/` 下的五个声明是 Web bundle 文件的逐字节副本；一旦漂移，parity 测试会失败。
-- **终端配置可热更新。** Profile patch 与插件开关通过 HMR 生效；volatile 终端设置（`color`、`animation`、`previewLines`、`windowBlocks`、`title`、`locale`、`busyEnter`）可在 `/config` 中编辑并更新运行中的终端；`screen` 保持只读，在 profile 中修改时会重新挂载终端表面。
+- **终端配置可热更新。** Profile patch 与插件开关通过 HMR 生效；volatile 终端设置（`color`、`animation`、`previewLines`、`windowBlocks`、`title`、`programStatus`、`locale`、`busyEnter`）可在 `/config` 中编辑并更新运行中的终端；`screen` 保持只读，在 profile 中修改时会重新挂载终端表面。
 - **恢复会替换进程。** `/sessions` 与 `/resume` 依赖启动器的 `ctx.appRelaunch`；没有该能力时终端仍列出会话，但会提示使用命令行。每次切换都会重跑同一 profile 调用，因此仅运行时状态（打开的面板、进行中的诊断）会重启，而已记录的会话状态会回放。
 - **Windows 未由随附验收通道验证。** PTY profile 验收运行在 POSIX 主机上。
 

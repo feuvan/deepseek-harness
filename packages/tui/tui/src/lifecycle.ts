@@ -18,7 +18,7 @@ import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { ReasoningEffortId, createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { AppExit } from '@deepseek-ai/dsh-cmdline'
 import type { CommandExecution } from '@deepseek-ai/dsh-commands'
-import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId, type SessionEvent, type TurnEndReason } from '@deepseek-ai/dsh-session'
 import {
   ScrollView, VStack, isViewportTUI, matchesKey, type Component, type MarkdownTheme, type OverlayHandle, type TUI,
 } from '@earendil-works/pi-tui'
@@ -61,7 +61,17 @@ import { BottomList, type BottomListItem } from './bottom-list.ts'
 import { QueuePanel, type QueuePanelItem } from './components/queue-panel.ts'
 import { BottomAnchor } from './components/bottom-anchor.ts'
 import { ContributedStrips } from './components/contributed-strips.ts'
-import type { TerminalCommand, TerminalDockComponent } from './contribution.ts'
+import type {
+  TerminalChildProgramStatus,
+  TerminalCommand,
+  TerminalDockComponent,
+  TerminalProgramStatusHandle,
+} from './contribution.ts'
+import {
+  isValidProgramStatusId,
+  type ProgramStatusController,
+  type RootProgramStatusReport,
+} from './program-status.ts'
 import { SESSION_HANDOFF_SERVICE } from './handoff.ts'
 import { CompletionController } from './completion.ts'
 import { PendingStrip } from './components/pending.ts'
@@ -124,6 +134,13 @@ interface TeamModeProjection {
   readonly enabled: boolean
 }
 
+/** Child program-status registration queued before `startTerminal` builds the terminal session. */
+interface PendingChildProgramStatus {
+  readonly id: string
+  latest: TerminalChildProgramStatus | undefined
+  attached: TerminalProgramStatusHandle | undefined
+}
+
 /** A startup or in-flight failure the terminal reports before exiting. */
 export class TerminalApp {
   private readonly ctx: Context
@@ -177,6 +194,8 @@ export class TerminalApp {
   private disposed = false
   private exiting = false
   private switchingSessions = false
+  private replayingHistory = false
+  private unseenTurnOutcome: { readonly state: 'done' | 'error'; readonly message?: string } | undefined
   private bashMode: BashMode | null = null
   private activeBash: ActiveBashRun | undefined
   private readonly btw: BtwController
@@ -187,6 +206,7 @@ export class TerminalApp {
   private readonly contributedStrips: Component[] = []
   private readonly pendingCommands: TerminalCommand[] = []
   private readonly contributedCommandDisposers = new Map<TerminalCommand, () => void>()
+  private readonly pendingProgramStatuses = new Map<string, PendingChildProgramStatus>()
 
   /**
    * @param ctx - host context carrying every service the terminal consumes.
@@ -204,9 +224,15 @@ export class TerminalApp {
     this.config = config
     this.activeSessionId = config.sessionId
     this.appExit = appExit
-    this.createTerminal = createTerminal ?? (() => createTerminalSession(undefined, { screen: config.screen }))
+    this.createTerminal = createTerminal ?? (() => createTerminalSession(undefined, {
+      screen: config.screen,
+      programStatus: config.programStatus,
+    }))
     this.palette = createPalette(config.color)
-    this.btw = new BtwController(() => { this.syncBtw() })
+    this.btw = new BtwController(() => {
+      this.syncBtw()
+      this.updateActivity()
+    })
   }
 
   /**
@@ -229,6 +255,10 @@ export class TerminalApp {
     if (next.locale !== previous.locale) setCopyLocale(resolveLocale(next.locale))
     if (next.locale !== previous.locale || next.color !== previous.color) this.syncComposerAppearance()
     if (next.title !== previous.title) this.tui?.terminal.setTitle(this.titleLine())
+    if (next.programStatus !== previous.programStatus) {
+      this.terminal?.programStatus?.setMode(next.programStatus)
+      this.updateActivity()
+    }
     this.tui?.requestRender()
   }
 
@@ -295,6 +325,51 @@ export class TerminalApp {
   }
 
   /**
+   * Claim one OSC 7501 child status record (`id`) beneath the root record.
+   * Registrations submitted before `startTerminal()` are validated immediately
+   * and attached once the terminal session is created.
+   * @param id - `/`‑separated OSC 7501 record path.
+   * @param initial - optional initial child status.
+   * @returns handle updating the child record and clearing it on disposal.
+   */
+  registerProgramStatus(id: string, initial?: TerminalChildProgramStatus): TerminalProgramStatusHandle {
+    const controller = this.terminal?.programStatus
+    if (controller !== undefined) {
+      return controller.registerChild(id, initial)
+    }
+    if (!isValidProgramStatusId(id)) {
+      throw new TuiError(
+        'TUI_INVALID_PROGRAM_STATUS_ID',
+        `terminal-ui: invalid OSC 7501 record id "${id}" (expected 1..8 "/" segments of [A-Za-z0-9_.+-]{1,32} within 128 bytes)`,
+      )
+    }
+    if (this.pendingProgramStatuses.has(id)) {
+      throw new TuiError(
+        'TUI_PROGRAM_STATUS_ID_EXISTS',
+        `terminal-ui: OSC 7501 record id "${id}" is already registered`,
+      )
+    }
+    const entry: PendingChildProgramStatus = { id, latest: initial, attached: undefined }
+    this.pendingProgramStatuses.set(id, entry)
+    let disposed = false
+    return {
+      id,
+      update: (status) => {
+        if (disposed) return
+        entry.latest = status
+        entry.attached?.update(status)
+      },
+      dispose: () => {
+        if (disposed) return
+        disposed = true
+        this.pendingProgramStatuses.delete(id)
+        entry.attached?.dispose()
+        entry.attached = undefined
+      },
+    }
+  }
+
+  /**
    * Present one contributed component as the dock.
    * @param component - component owning dock input.
    * @param close - releases the dock.
@@ -353,8 +428,11 @@ export class TerminalApp {
     this.tui?.requestRender()
   }
 
-  /** Stop every registration and restore the terminal; safe to call more than once. */
-  dispose(): void {
+  /**
+   * Stop every registration and restore the terminal; safe to call more than once.
+   * @param fatalErrorMessage - when set by {@link fail}, emits a surviving `state=error` record after screen teardown.
+   */
+  dispose(fatalErrorMessage?: string): void {
     if (this.disposed) return
     this.disposed = true
     if (this.animation !== undefined) {
@@ -365,6 +443,7 @@ export class TerminalApp {
     this.activeBash = undefined
     this.btw.reset()
     this.modal.cancelCurrent()
+    this.pendingProgramStatuses.clear()
     for (const dispose of this.disposers.splice(0)) {
       try {
         dispose()
@@ -377,12 +456,29 @@ export class TerminalApp {
     this.status?.dispose()
     this.stderrCapture?.uninstall()
     this.stderrCapture = undefined
+    if (fatalErrorMessage === undefined) {
+      try {
+        if (this.terminal?.programStatus !== undefined) {
+          this.terminal.programStatus.clearAll()
+        } else {
+          this.terminal?.terminal.setProgramStatus({ state: 'clear', app: 'dsh' })
+        }
+      } catch (error: unknown) {
+        void error
+      }
+      if (this.started) this.terminal?.stop()
+      return
+    }
+    if (this.started) this.terminal?.stop()
     try {
-      this.terminal?.terminal.setProgramStatus({ state: 'clear', app: 'dsh' })
+      if (this.terminal?.programStatus !== undefined) {
+        this.terminal.programStatus.emitFatalError(fatalErrorMessage)
+      } else {
+        this.terminal?.terminal.setProgramStatus({ state: 'error', app: 'dsh', message: fatalErrorMessage })
+      }
     } catch (error: unknown) {
       void error
     }
-    if (this.started) this.terminal?.stop()
   }
 
   /**
@@ -391,7 +487,7 @@ export class TerminalApp {
    */
   private fail(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error)
-    this.dispose()
+    this.dispose(message)
     process.stderr.write(`dsh: ${message}\n`)
     if (!this.exiting) {
       this.exiting = true
@@ -805,6 +901,7 @@ export class TerminalApp {
     this.accountQuery = undefined
     this.accountPanel = undefined
     this.setDockOverlay(undefined)
+    this.updateActivity()
   }
 
   /**
@@ -874,6 +971,7 @@ export class TerminalApp {
     const controller = new AbortController()
     this.accountQuery = controller
     panel.setView({ ...previous, canSignIn: true, login: { phase: 'starting' }, busy: undefined, error: undefined })
+    this.updateActivity()
     try {
       await signInWithAccount(this.ctx, {
         locale: this.config.locale,
@@ -882,6 +980,7 @@ export class TerminalApp {
           /* v8 ignore next -- closing the dock supersedes the attempt */
           if (this.accountPanel === panel) {
             panel.setView({ ...previous, canSignIn: true, login: update, busy: undefined, error: undefined })
+            this.updateActivity()
           }
         },
       })
@@ -899,6 +998,7 @@ export class TerminalApp {
       panel.setView({ status: 'error', canSignIn: true, error: this.accountError(error) })
     } finally {
       if (this.accountQuery === controller) this.accountQuery = undefined
+      this.updateActivity()
     }
   }
 
@@ -971,7 +1071,10 @@ export class TerminalApp {
           this.closeOnboarding()
         },
         skip: () => { this.closeOnboarding() },
-        requestRender: () => { this.tui?.requestRender() },
+        requestRender: () => {
+          this.updateActivity()
+          this.tui?.requestRender()
+        },
       },
     })
     this.onboarding = panel
@@ -982,6 +1085,7 @@ export class TerminalApp {
       margin: 0,
       nonCapturing: true,
     })
+    this.updateActivity()
     this.tui.requestRender()
   }
 
@@ -1027,6 +1131,7 @@ export class TerminalApp {
     this.onboardingOverlay?.hide()
     this.onboardingOverlay = undefined
     this.onboarding = undefined
+    this.updateActivity()
     /* v8 ignore next -- startTerminal creates the editor before setup opens */
     if (this.editor !== undefined) this.tui?.setFocus(this.editor)
     this.tui?.requestRender()
@@ -1039,6 +1144,13 @@ export class TerminalApp {
   private startTerminal(agent: Agent): void {
     const terminal = this.createTerminal()
     this.terminal = terminal
+    terminal.programStatus?.setMode(this.config.programStatus)
+    if (terminal.programStatus !== undefined) {
+      for (const pending of this.pendingProgramStatuses.values()) {
+        pending.attached = terminal.programStatus.registerChild(pending.id, pending.latest)
+      }
+      this.pendingProgramStatuses.clear()
+    }
     const tui = terminal.tui
     this.tui = tui
     terminal.setInputInterceptor?.(data => this.interceptDockInput(data))
@@ -1110,7 +1222,11 @@ export class TerminalApp {
         help: () => { this.showText(copy.panel.help, composer.helpLines()) },
         status: () => { this.showStatus() },
         model: () => { void this.openModelSelector() },
-        clear: () => { this.transcript?.clear() },
+        clear: () => {
+          this.unseenTurnOutcome = undefined
+          this.transcript?.clear()
+          this.updateActivity()
+        },
         reasoning: (argument) => { this.setReasoningVisibility(argument) },
         cards: (argument) => { this.setCardsMode(argument) },
         effort: argument => this.setEffort(argument),
@@ -1210,6 +1326,7 @@ export class TerminalApp {
       tui.addChild(anchor)
     }
     this.disposers.push(tui.addInputListener((data: string) => {
+      this.acknowledgeInput(data)
       if (data !== '\x1b[I' && data !== '\x1b[O' && !matchesKey(data, 'escape')) {
         this.lastIdleEscAt = 0
       }
@@ -1359,6 +1476,7 @@ export class TerminalApp {
       if (session !== this.agent?.session) return
       if (event.type === 'session/title') this.tui?.terminal.setTitle(this.titleLine())
       this.appendEvent(event)
+      if (!this.replayingHistory) this.onLiveSessionEvent(event)
     }))
     this.disposers.push(this.ctx.on('agent/assistant-stream', ({ agent: subject, frame }) => {
       if (subject !== this.agent) return
@@ -1373,6 +1491,7 @@ export class TerminalApp {
     this.disposers.push(this.ctx.on('agent/created', ({ agent: subject }) => {
       if (subject.session.id !== this.activeSessionId || subject === this.agent) return
       this.btw.reset()
+      this.unseenTurnOutcome = undefined
       this.bindAgent(subject)
       this.transcript?.clear()
       this.lastSeq = -1
@@ -1385,6 +1504,12 @@ export class TerminalApp {
     }))
     this.disposers.push(this.ctx.on('commands/change', () => { this.refreshAutocomplete() }))
     this.disposers.push(this.ctx.on('permission-presets/catalog-changed', () => { this.refreshAutocomplete() }))
+    const projections = this.ctx.get('sessionProjections')
+    if (projections !== undefined) {
+      this.disposers.push(projections.onChanged((session) => {
+        if (session === this.agent?.session) this.updateActivity()
+      }))
+    }
     const markdown = this.markdownTheme
     /* v8 ignore next -- startTerminal() always records the markdown theme before subscribe() */
     if (markdown === undefined) throw /* plain-error: TerminalApp.startTerminal records this.markdownTheme before subscribe runs. */ new Error('terminal-ui: interaction providers require the markdown theme')
@@ -1393,6 +1518,7 @@ export class TerminalApp {
       dock: this.interactionDock(),
       palette: this.palette,
       markdown,
+      locale: () => resolveLocale(this.config.locale),
       /* v8 ignore next -- the question answerer presents request.agent, not this dependency */
       agent: () => this.agent,
       requestRender: () => {
@@ -1410,6 +1536,7 @@ export class TerminalApp {
       dock: this.interactionDock(),
       palette: this.palette,
       markdown,
+      locale: () => resolveLocale(this.config.locale),
       /* v8 ignore next -- the approval answerer presents request.agent, not this dependency */
       agent: () => this.agent,
       /* v8 ignore next -- approvals carry no timed-wait countdown to repaint */
@@ -1447,6 +1574,7 @@ export class TerminalApp {
     const stop = this.ctx.on('session/event', (session, event) => {
       if (session === agent.session) buffered.push(event)
     })
+    this.replayingHistory = true
     try {
       using observation = await query.observeSession(agent.session.id, { projectionMode: 'none' })
       const events = await observation.data.readEvents()
@@ -1459,6 +1587,7 @@ export class TerminalApp {
       if (transcript === undefined) replay()
       else transcript.batch(replay)
     } finally {
+      this.replayingHistory = false
       stop()
     }
   }
@@ -1606,12 +1735,27 @@ export class TerminalApp {
       command,
       card,
       recordInjectedMessage: (id) => { transcript.recordInjectedBashMessage(id) },
-      onDone: () => {
+      onDone: (settled) => {
         if (this.activeBash === run) this.activeBash = undefined
+        if (!this.disposed) {
+          if (settled.cancelled) {
+            this.unseenTurnOutcome = undefined
+          } else if (this.agent?.status !== 'running' && this.transcript?.turnStartedAt() === undefined) {
+            if (settled.exitCode === 0) {
+              this.unseenTurnOutcome = { state: 'done', message: `$ ${command}` }
+            } else {
+              const exitDetail = settled.exitCode === null ? '' : ` (exit ${String(settled.exitCode)})`
+              this.unseenTurnOutcome = { state: 'error', message: `$ ${command}${exitDetail}` }
+            }
+          }
+          this.updateActivity()
+        }
         this.tui?.requestRender()
       },
     })
     this.activeBash = run
+    this.unseenTurnOutcome = undefined
+    this.updateActivity()
   }
 
   /** Cancel the running turn from the Esc binding, reporting the interrupt. */
@@ -2196,6 +2340,7 @@ export class TerminalApp {
         await (this.ctx.get('agentTeams') as TeamModeService | undefined)?.setEnabled(nextAgent, true)
       }
       this.lastIdleEscAt = 0
+      this.unseenTurnOutcome = undefined
       this.pendingImages = []
       this.closeQueuePanel()
       this.btw.reset()
@@ -2260,6 +2405,7 @@ export class TerminalApp {
       /* v8 ignore next -- terminal teardown during an in-flight switch stops UI updates */
       if (this.disposed) return
       this.lastIdleEscAt = 0
+      this.unseenTurnOutcome = undefined
       this.pendingImages = []
       this.completion?.close()
       this.closeConfigPanel()
@@ -2312,10 +2458,23 @@ export class TerminalApp {
   }
 
   /**
+   * Clear any unacknowledged `done` or `error` status once the user focuses or
+   * interacts with the terminal; focus-out (`CSI O`) leaves the outcome intact.
+   * @param data - raw terminal input sequence.
+   */
+  private acknowledgeInput(data: string): void {
+    if (data === '\x1b[O') return
+    if (this.unseenTurnOutcome === undefined) return
+    this.unseenTurnOutcome = undefined
+    this.updateActivity()
+  }
+
+  /**
    * Record input facts used by `/terminal` diagnostics.
    * @param data - one raw input sequence.
    */
   private trackTerminalInput(data: string): void {
+    this.acknowledgeInput(data)
     if (data === '\x1b[I') {
       this.terminalFocused = true
       return
@@ -2330,6 +2489,32 @@ export class TerminalApp {
       this.wheelEvents += 1
       this.lastWheelAt = Date.now()
     }
+  }
+
+  /** Format the `/terminal` diagnostic line for OSC 7501 program status. */
+  private formatProgramStatusDiagnostic(): string {
+    const t = copy.terminal
+    const controller: ProgramStatusController | undefined = this.terminal?.programStatus
+    if (controller === undefined) {
+      return this.config.programStatus === 'off' ? t.programStatusOff : t.programStatusPending(this.config.programStatus)
+    }
+    const diag = controller.diagnostics()
+    if (diag.mode === 'off') return t.programStatusOff
+    const rootLabel = diag.rootState ?? 'none'
+    if (diag.detection === 'supported') {
+      return t.programStatusSupported(
+        diag.mode,
+        diag.supportedStates.join(','),
+        diag.supportedKinds.join(','),
+        rootLabel,
+        diag.childCount,
+      )
+    }
+    if (diag.mode === 'always') {
+      return t.programStatusAlways(rootLabel, diag.childCount)
+    }
+    if (diag.detection === 'unsupported') return t.programStatusUnsupported
+    return t.programStatusPending(diag.mode)
   }
 
   /** Build and present the terminal diagnostic panel. */
@@ -2366,6 +2551,7 @@ export class TerminalApp {
       `  ${t.screen}: ${fullscreen ? t.screenFullscreen : t.screenInline}`,
       `  ${t.keyboard}: ${this.terminal?.terminal.kittyProtocolActive === true ? t.keyboardKitty : t.keyboardLegacy}`,
       `  ${t.focus}: ${focus}`,
+      `  ${t.programStatus}: ${this.formatProgramStatusDiagnostic()}`,
       viewportLine,
       t.transcript,
       `  ${t.transcriptValue(transcript?.blocks ?? 0, transcript?.archived ?? 0)}`,
@@ -2551,6 +2737,7 @@ export class TerminalApp {
       title: this.config.title,
       locale: this.config.locale,
       busyEnter: this.config.busyEnter,
+      programStatus: this.config.programStatus,
       screen: this.config.screen,
     }
     let configPermissionPresets: ConfigPermissionService | undefined
@@ -2680,6 +2867,8 @@ export class TerminalApp {
       case 'locale':
       case 'busyEnter':
         return value
+      case 'programStatus':
+        return value === 'auto' || value === 'always' || value === 'off' ? value : undefined
       case 'screen':
         return undefined
     }
@@ -2746,18 +2935,152 @@ export class TerminalApp {
     this.redrawTranscript()
   }
 
-  /** Push the current turn and modal state to the terminal's own status reporting. */
+  /** Update OSC 7501 state after one live committed Session event. */
+  private onLiveSessionEvent(event: SessionEvent): void {
+    switch (event.type) {
+      case 'turn/start':
+        this.unseenTurnOutcome = undefined
+        this.updateActivity()
+        return
+      case 'tool/call':
+      case 'tool/result':
+      case 'compaction/start':
+      case 'compaction/summary':
+      case 'compaction/end':
+        this.updateActivity()
+        return
+      case 'turn/end':
+        this.recordTurnOutcome(event.data.reason)
+        this.updateActivity()
+        return
+      default:
+        return
+    }
+  }
+
+  /** Record the unseen turn outcome (`done` or `error`) or reset to `idle` on user cancellation. */
+  private recordTurnOutcome(reason: TurnEndReason): void {
+    switch (reason.kind) {
+      case 'completed':
+        this.unseenTurnOutcome = {
+          state: 'done',
+          message: this.transcript?.lastAssistantSummary() ?? copy.activity.done,
+        }
+        return
+      case 'max-tokens':
+        this.unseenTurnOutcome = {
+          state: 'done',
+          message: copy.activity.maxTokens,
+        }
+        return
+      case 'error':
+        this.unseenTurnOutcome = {
+          state: 'error',
+          message: `${reason.error.code}: ${reason.error.message}`,
+        }
+        return
+      case 'blocked':
+        this.unseenTurnOutcome = {
+          state: 'error',
+          message: copy.activity.turnBlocked,
+        }
+        return
+      case 'aborted':
+      case 'interrupted':
+      case 'forked':
+      default:
+        this.unseenTurnOutcome = undefined
+    }
+  }
+
+  /** Derive integer checklist progress (`0..100`) from the presented Session's `todos` projection. */
+  private readTodoProgress(): number | undefined {
+    const agent = this.agent
+    if (agent === undefined) return undefined
+    const values = this.ctx.get('sessionProjections')?.getProjections(agent.session).values as
+      | { readonly todos?: unknown }
+      | undefined
+    const todos = values?.todos
+    if (!Array.isArray(todos) || todos.length === 0) return undefined
+    let completed = 0
+    for (const item of todos) {
+      if (typeof item === 'object' && item !== null && (item as { readonly status?: unknown }).status === 'completed') {
+        completed += 1
+      }
+    }
+    return Math.round((completed / todos.length) * 100)
+  }
+
+  /** Compute the current root OSC 7501 status report from live terminal and Session state. */
+  private deriveRootProgramStatus(): Exclude<RootProgramStatusReport, { readonly state: 'clear' }> {
+    const modal = this.modal.active()
+    if (modal !== undefined) {
+      return {
+        state: 'blocked',
+        app: 'dsh',
+        kind: modal.kind,
+        message: modal.message,
+        ...(modal.progress === undefined ? {} : { progress: modal.progress }),
+      }
+    }
+    if (this.onboarding !== undefined) {
+      const onboardingStatus = this.onboarding.programStatus()
+      if (onboardingStatus.phase === 'working') {
+        return { state: 'working', app: 'dsh', message: onboardingStatus.message }
+      }
+      return { state: 'blocked', app: 'dsh', kind: 'auth', message: onboardingStatus.message }
+    }
+    if (this.accountPanel?.currentView().login !== undefined) {
+      return { state: 'blocked', app: 'dsh', kind: 'auth', message: copy.account.loginWaiting }
+    }
+    const turnRunning = this.agent?.status === 'running' || this.transcript?.turnStartedAt() !== undefined
+    if (turnRunning) {
+      const progress = this.readTodoProgress()
+      return {
+        state: 'working',
+        app: 'dsh',
+        message: this.transcript?.activeActivityMessage() ?? copy.activity.working,
+        ...(progress === undefined ? {} : { progress }),
+      }
+    }
+    if (this.activeBash !== undefined) {
+      return { state: 'working', app: 'dsh', message: `$ ${this.activeBash.command}` }
+    }
+    if (this.btw.isRunning()) {
+      const question = this.btw.current()?.question ?? ''
+      const message = question === '' ? copy.btw.thinking : `${copy.btw.title}: ${question}`
+      return { state: 'working', app: 'dsh', message }
+    }
+    if (this.unseenTurnOutcome !== undefined) {
+      return {
+        state: this.unseenTurnOutcome.state,
+        app: 'dsh',
+        ...(this.unseenTurnOutcome.message === undefined ? {} : { message: this.unseenTurnOutcome.message }),
+      }
+    }
+    return { state: 'idle', app: 'dsh' }
+  }
+
+  /** Push the derived root status and OSC 9;4 progress state to the terminal. */
   private updateActivity(): void {
-    const terminal = this.terminal?.terminal
-    if (terminal === undefined) return
-    const running = this.agent?.status === 'running'
-    terminal.setProgress(running)
-    if (this.modal.hasActive()) {
-      terminal.setProgramStatus({ state: 'blocked', app: 'dsh', kind: 'question', message: copy.activity.blocked })
-    } else if (running) {
-      terminal.setProgramStatus({ state: 'working', app: 'dsh', message: copy.activity.working })
+    const session = this.terminal
+    if (session === undefined || this.disposed) return
+    const root = this.deriveRootProgramStatus()
+    const working = root.state === 'working'
+    if (session.syncProgress !== undefined) {
+      session.syncProgress(working)
     } else {
-      terminal.setProgramStatus({ state: 'idle', app: 'dsh' })
+      session.terminal.setProgress(working)
+    }
+    if (session.programStatus !== undefined) {
+      session.programStatus.setRoot(root)
+    } else {
+      session.terminal.setProgramStatus({
+        state: root.state,
+        app: root.app,
+        ...(root.state === 'blocked' && root.kind !== undefined ? { kind: root.kind } : {}),
+        ...(root.message === undefined ? {} : { message: root.message }),
+      })
     }
   }
 

@@ -95,7 +95,7 @@ The section is stable across requests in one composition, so it does not invalid
 
 - **Schedule tools need the Web host.** The preset declarations are copied verbatim from Web, whose `schedule` host row depends on the API session controller; the terminal does not compose that controller, so the preset's `tool-schedule` row registers no tools here.
 - **Preset composition is a copy.** The five declarations under `presets/` are byte-identical copies of the Web bundle's files; a parity test fails when they drift.
-- **Live terminal configuration.** Profile patches and plugin toggles apply through HMR; volatile terminal settings (`color`, `animation`, `previewLines`, `windowBlocks`, `title`, `locale`, `busyEnter`) edit from `/config` and update the running terminal, while `screen` remains read-only and remounts the surface when changed in the profile.
+- **Live terminal configuration.** Profile patches and plugin toggles apply through HMR; volatile terminal settings (`color`, `animation`, `previewLines`, `windowBlocks`, `title`, `programStatus`, `locale`, `busyEnter`) edit from `/config` and update the running terminal, while `screen` remains read-only and remounts the surface when changed in the profile.
 - **Resume replaces the process.** `/sessions` and `/resume` rely on the launcher's `ctx.appRelaunch`; without it the terminal lists Sessions but directs the user to the command line. Each switch re-runs the same profile invocation, so runtime-only state (open panels, in-flight diagnostics) restarts while logged Session state replays.
 - **Windows is unverified by the shipped acceptance lane.** The PTY profile acceptance runs on POSIX hosts.
 

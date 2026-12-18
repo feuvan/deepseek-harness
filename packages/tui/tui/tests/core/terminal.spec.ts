@@ -1,7 +1,14 @@
+import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { ProgramStatus, Terminal, TuiAltScreen } from '@earendil-works/pi-tui'
+import { ProcessTerminal, type ProgramStatus, type Terminal, type TuiAltScreen } from '@earendil-works/pi-tui'
 import { HeadlessTerminal } from '@deepseek-ai/dsh-terminal-snapshot'
-import { assertInteractiveTerminal, createTerminalSession } from '../../src/terminal.ts'
+import { ProgramStatusController } from '../../src/program-status.ts'
+import {
+  assertInteractiveTerminal,
+  attachProcessProgramStatusHandshake,
+  createTerminalSession,
+  type HandshakeInputStream,
+} from '../../src/terminal.ts'
 import { chinese, copy, setCopyLocale } from '../../src/copy.ts'
 import { headlessSession } from './harness.ts'
 
@@ -277,11 +284,85 @@ describe('InterceptingTerminal forwarding', () => {
     session.terminal.start((data) => { received.push(data) }, () => {})
 
     headless.press('a')
+    // Kitty key-release events are dropped before reaching interceptors or the renderer.
+    headless.press('\u001b[114;5:3u')
     session.setInputInterceptor?.(() => false)
     headless.press('b')
     session.setInputInterceptor?.(undefined)
     headless.press('c')
 
     expect(received).toEqual(['a', 'b', 'c'])
+  })
+
+  it('prepends state=clear in restoreOnExit while non-terminal records remain active and preserves surviving fatal error records', () => {
+    const { terminal, calls } = recordingTerminal()
+    const session = createTerminalSession(terminal, { programStatus: 'always' })
+
+    session.programStatus?.setRoot({ state: 'working', app: 'dsh', message: 'Running' })
+    session.terminal.restoreOnExit?.('before', 'after')
+    expect(calls.at(-1)).toBe('restoreOnExit:\u001b]7501;state=clear\u001b\\before:after')
+
+    session.programStatus?.emitFatalError('Fatal error')
+    session.terminal.restoreOnExit?.('before', 'after')
+    expect(calls.at(-1)).toBe('restoreOnExit:before:after')
+
+    session.syncProgress?.(true)
+    expect(calls.at(-1)).toBe('setProgress:true')
+  })
+
+  it('observes ProcessTerminal OSC 7501 handshake replies, honors PI_PROGRAM_STATUS overrides, and suppresses OSC 9;4 once confirmed', () => {
+    // `PI_PROGRAM_STATUS=1` and `PI_PROGRAM_STATUS=0` short-circuit without touching the stream.
+    const forcedOn = new ProgramStatusController(() => {})
+    const detachOn = attachProcessProgramStatusHandshake(forcedOn, { PI_PROGRAM_STATUS: '1' })
+    expect(forcedOn.isConfirmedSupported()).toBe(true)
+    detachOn()
+
+    const forcedOff = new ProgramStatusController(() => {})
+    const detachOff = attachProcessProgramStatusHandshake(forcedOff, { PI_PROGRAM_STATUS: '0' })
+    expect(forcedOff.diagnostics().detection).toBe('unsupported')
+    detachOff()
+
+    // Negotiated reply + DA1 over a Buffer/string stream confirms capabilities and detaches cleanly.
+    const stream = new EventEmitter() as EventEmitter & HandshakeInputStream
+    const negotiated = new ProgramStatusController(() => {})
+    const detachNegotiated = attachProcessProgramStatusHandshake(negotiated, {}, stream)
+    stream.emit('data', Buffer.from('\x1b]7501;?:states=idle,working:kinds=permission\x1b\\', 'utf8'))
+    stream.emit('data', '\x1b[?62;c')
+    expect(negotiated.isConfirmedSupported()).toBe(true)
+    expect(negotiated.diagnostics().supportedStates).toEqual(['idle', 'working'])
+    expect(negotiated.diagnostics().supportedKinds).toEqual(['permission'])
+    detachNegotiated()
+
+    // DA1 arriving without an OSC 7501 reply marks the terminal unsupported.
+    const noReplyStream = new EventEmitter() as EventEmitter & HandshakeInputStream
+    const unsupported = new ProgramStatusController(() => {})
+    attachProcessProgramStatusHandshake(unsupported, {}, noReplyStream)
+    noReplyStream.emit('data', 'plain')
+    noReplyStream.emit('data', '\x1b[?1;2c')
+    expect(unsupported.diagnostics().detection).toBe('unsupported')
+
+    // ProcessTerminal session attaches handshake on start(), detaches on stop(), and turns off OSC 9;4 progress once OSC 7501 is confirmed.
+    const startSpy = vi.spyOn(ProcessTerminal.prototype, 'start').mockImplementation(() => {})
+    const stopSpy = vi.spyOn(ProcessTerminal.prototype, 'stop').mockImplementation(() => {})
+    const progressSpy = vi.spyOn(ProcessTerminal.prototype, 'setProgress').mockImplementation(() => {})
+    onTestFinished(() => {
+      startSpy.mockRestore()
+      stopSpy.mockRestore()
+      progressSpy.mockRestore()
+    })
+
+    const processSession = createTerminalSession()
+    processSession.terminal.start(() => {}, () => {})
+    processSession.syncProgress?.(true)
+    expect(progressSpy).toHaveBeenLastCalledWith(true)
+
+    processSession.programStatus?.confirmSupported()
+    processSession.syncProgress?.(true)
+    expect(progressSpy).toHaveBeenLastCalledWith(false)
+    progressSpy.mockClear()
+    processSession.syncProgress?.(true)
+    expect(progressSpy).not.toHaveBeenCalled()
+
+    processSession.terminal.stop()
   })
 })

@@ -201,7 +201,7 @@ describe('copy dictionaries', () => {
     expect(copy.config.descriptions.permission).toContain('workspace')
     expect(copy.config.descriptions.cards).toContain('Cycle')
     expect(copy.config.descriptions.reasoning).toContain('compact')
-    for (const key of ['color', 'animation', 'previewLines', 'windowBlocks', 'title', 'locale', 'busyEnter', 'screen'] as const) {
+    for (const key of ['color', 'animation', 'previewLines', 'windowBlocks', 'title', 'locale', 'busyEnter', 'programStatus', 'screen'] as const) {
       expect(copy.config.descriptions.display[key].length, key).toBeGreaterThan(0)
     }
     expect(copy.config.tabHint).toBe('←/→ group · / search · ↑/↓ move · Esc close')
@@ -219,7 +219,7 @@ describe('copy dictionaries', () => {
     expect(copy.config.subtitle).toBe('修改会自动保存')
     expect(copy.config.action).toBe('配置 ›')
     expect(copy.config.descriptions.modelCurrent).toBe('本会话当前使用的模型')
-    for (const key of ['color', 'animation', 'previewLines', 'windowBlocks', 'title', 'locale', 'busyEnter', 'screen'] as const) {
+    for (const key of ['color', 'animation', 'previewLines', 'windowBlocks', 'title', 'locale', 'busyEnter', 'programStatus', 'screen'] as const) {
       expect(copy.config.descriptions.display[key].length, key).toBeGreaterThan(0)
     }
     expect(copy.config.tabHint).toBe('←/→ 分组 · / 搜索 · ↑/↓ 移动 · Esc 关闭')

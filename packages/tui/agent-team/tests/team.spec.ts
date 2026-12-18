@@ -4,7 +4,14 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import { TeamTaskId, type TeamProjection as AgentTeamProjection, type TeamTaskView } from '@deepseek-ai/dsh-agent-team'
 import type { SubagentCatalogEntry } from '@deepseek-ai/dsh-subagent'
 import {
-  deriveMemberRows, memberRunning, readMemberCatalog, readTeamProjection, summarizeTeam, teamVisible,
+  deriveMemberRows,
+  memberRunning,
+  readMemberCatalog,
+  readMemberTiming,
+  readTeamProjection,
+  subagentRecordId,
+  summarizeTeam,
+  teamVisible,
 } from '../src/team.ts'
 import {
   controllerHarness, diagnosticEntry, memberEntry, teamProjection, teamTask,
@@ -232,5 +239,55 @@ describe('summarizeTeam', () => {
       inProgress: 1,
       completed: 1,
     })
+  })
+})
+
+describe('readMemberTiming and subagentRecordId', () => {
+  it('reads child timing facts when both session and projection exist', () => {
+    const harness = controllerHarness()
+    expect(readMemberTiming(harness.ctx, 'missing-child')).toBeUndefined()
+
+    harness.services.childTimings.set('child-1', {
+      settledMs: 250,
+      lastTurnCompleted: false,
+      lastTurnEndedAt: 500,
+    })
+    expect(readMemberTiming(harness.ctx, 'child-1')).toEqual({
+      settledMs: 250,
+      lastTurnCompleted: false,
+      lastTurnEndedAt: 500,
+    })
+
+    const bare = new Context()
+    onTestFinished(async () => { await bare.fiber.dispose() })
+    expect(readMemberTiming(bare, 'child-1')).toBeUndefined()
+  })
+
+  it('derives grammar-valid, collision-free OSC 7501 subagent record paths', () => {
+    const used = new Set<string>()
+    const first = subagentRecordId({ id: 's-1', name: 'lead/reviewer' }, used)
+    expect(first).toBe('subagent/lead/reviewer')
+    used.add(first)
+
+    const second = subagentRecordId({ id: 's-2', name: 'lead/reviewer' }, used)
+    expect(second).toBe('subagent/lead/reviewer-2')
+    used.add(second)
+
+    const third = subagentRecordId({ id: 's-3', name: 'lead/reviewer' }, used)
+    expect(third).toBe('subagent/lead/reviewer-3')
+
+    // Blank name falls back to member.id; non-ASCII-only segments fall back to `worker`.
+    expect(subagentRecordId({ id: 'session-abc', name: ' / ' }, new Set())).toBe('subagent/session-abc')
+    expect(subagentRecordId({ id: 's-4', name: '中文/智能体' }, new Set())).toBe('subagent/worker/worker')
+
+    // Hyphen-heavy tail segment still falls back to `worker` when collision trimming strips leading hyphens.
+    const dashedUsed = new Set(['subagent/a----b'])
+    expect(subagentRecordId({ id: 's-5', name: 'a    b' }, dashedUsed)).toBe('subagent/a-b')
+    const singleCharDash = new Set(['subagent/a'])
+    expect(subagentRecordId({ id: 's-6', name: 'a' }, singleCharDash)).toBe('subagent/a-2')
+    // Exercise trimmedLast slicing when a 7-segment path carries trailing hyphens.
+    const sevenSegName = 'a/b/c/d/e/f/a-------------z'
+    const baseSeven = subagentRecordId({ id: 's-7', name: sevenSegName }, new Set())
+    expect(subagentRecordId({ id: 's-8', name: sevenSegName }, new Set([baseSeven]))).toMatch(/^subagent\/a\/b\/c\/d\/e\/f\/.+-2$/u)
   })
 })

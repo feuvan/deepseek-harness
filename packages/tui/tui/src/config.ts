@@ -10,6 +10,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { LocaleConfig } from './locale.ts'
+import type { ProgramStatusMode } from './program-status.ts'
 import type { ScreenMode } from './terminal.ts'
 import { TuiError } from './error.ts'
 
@@ -45,6 +46,12 @@ export interface Config {
   locale: LocaleConfig
   /** Delivery mode plain Enter uses while the presented Agent is running. */
   busyEnter: BusyEnter
+  /**
+   * OSC 7501 program-status reporting: `auto` emits after the terminal confirms
+   * `OSC 7501 ; ?`, `always` emits unconditionally (for example through `tmux`
+   * passthrough), and `off` disables emission.
+   */
+  programStatus: ProgramStatusMode
   /** Renderer ownership: inline keeps history in the terminal scrollback. */
   screen: ScreenMode
 }
@@ -70,11 +77,13 @@ export interface ConfigInput {
   readonly locale: LocaleConfig | Volatile<LocaleConfig>
   /** Delivery mode plain Enter uses while the presented Agent is running. */
   readonly busyEnter: BusyEnter | Volatile<BusyEnter>
+  /** OSC 7501 program-status reporting mode; optional for direct test callers. */
+  readonly programStatus?: ProgramStatusMode | Volatile<ProgramStatusMode> | undefined
   /** Renderer ownership; a committed change remounts the terminal surface. */
   readonly screen: ScreenMode | Volatile<ScreenMode>
 }
 
-/** Validated schema for {@link Config}; every field except the fixed Session identity is live. */
+/** Validated schema for {@link Config}; every field except the fixed Session identity and `screen` is live. */
 export const Config = z.object({
   sessionId: z.string().min(1),
   color: z.boolean().default(true).volatile(),
@@ -84,6 +93,7 @@ export const Config = z.object({
   title: z.string().default('DeepSeek Harness').volatile(),
   locale: z.union([z.const('en'), z.const('zh'), z.const('auto')]).default('auto').volatile(),
   busyEnter: z.union([z.const('queue'), z.const('steer')]).default('queue').volatile(),
+  programStatus: z.union([z.const('auto'), z.const('always'), z.const('off')]).default('auto').volatile(),
   screen: z.union([z.const('inline'), z.const('fullscreen')]).default('inline'),
 })
 
@@ -105,6 +115,8 @@ export interface ResolvedConfig {
   readonly locale: LocaleConfig
   /** Delivery mode plain Enter uses while the presented Agent is running. */
   readonly busyEnter: BusyEnter
+  /** OSC 7501 program-status reporting mode. */
+  readonly programStatus: ProgramStatusMode
   /** Renderer ownership: inline keeps history in the terminal scrollback. */
   readonly screen: ScreenMode
 }
@@ -137,6 +149,7 @@ export function resolveConfig(config: ConfigInput): ResolvedConfig {
     title: readValue(config.title),
     locale: readValue(config.locale),
     busyEnter: readValue(config.busyEnter),
+    programStatus: config.programStatus === undefined ? 'auto' : readValue(config.programStatus),
     screen: readValue(config.screen),
   })
 }

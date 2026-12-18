@@ -77,7 +77,7 @@ dsh --profile headless "run the tests"
 
 ### 命令
 
-终端专属控制：`/help`、`/status`、`/model`、`/preset`、`/sessions`、`/resume`、`/rewind`、`/effort`、`/permission`、`/queue`、`/btw`、`/config`、`/plugin`、`/terminal`、`/clear`、`/reasoning`、`/cards`、`/redraw`、`/exit`、`/quit`。`/terminal` 显示渲染器、终端环境、焦点、transcript 规模与收到的滚轮事件。`/rewind [last|#<turn>]`（或空闲空白输入框下双击 `Esc`）在不修改工作区文件的前提下把对话历史回退到所选用户轮次之前，并将被撤回的提问填回输入框以便修改后重发。`/btw <question>` 在编辑器上方的临时卡片中提问旁路问题，不打断运行中的主轮次，也不写入会话历史；模型可调用只读检查工具（`read`、`grep`、`glob`、`web_search`、`web_fetch`）而不修改工作区或弹出审批，裸 `/btw` 重新打开当前会话最近的回答，`Tab` 展开或折叠长回答（展开后 `↑/↓` 与 `PgUp/PgDn` 滚动），编辑器为空时 `←/→` 切换本会话 `/btw` 历史，`Esc`（或编辑器为空时按 `Enter`）取消或关闭卡片，下方编辑器始终可继续输入。
+终端专属控制：`/help`、`/status`、`/model`、`/preset`、`/sessions`、`/resume`、`/rewind`、`/effort`、`/permission`、`/queue`、`/btw`、`/config`、`/plugin`、`/terminal`、`/clear`、`/reasoning`、`/cards`、`/redraw`、`/exit`、`/quit`。`/terminal` 显示渲染器、终端环境、焦点、OSC 7501 程序状态支持情况与活动记录、transcript 规模与收到的滚轮事件。`/rewind [last|#<turn>]`（或空闲空白输入框下双击 `Esc`）在不修改工作区文件的前提下把对话历史回退到所选用户轮次之前，并将被撤回的提问填回输入框以便修改后重发。`/btw <question>` 在编辑器上方的临时卡片中提问旁路问题，不打断运行中的主轮次，也不写入会话历史；模型可调用只读检查工具（`read`、`grep`、`glob`、`web_search`、`web_fetch`）而不修改工作区或弹出审批，裸 `/btw` 重新打开当前会话最近的回答，`Tab` 展开或折叠长回答（展开后 `↑/↓` 与 `PgUp/PgDn` 滚动），编辑器为空时 `←/→` 切换本会话 `/btw` 历史，`Esc`（或编辑器为空时按 `Enter`）取消或关闭卡片，下方编辑器始终可继续输入。
 
 已注册的 agent 命令也可从编辑器使用，包括 `/compact`、`/goal`、`/plan`、`/permission` 以及 skill 调用。它们记录的结果会像其他命令一样出现在 transcript 中。
 
@@ -111,7 +111,7 @@ Ctrl+V 把系统剪贴板中的图片附加到下一条提示，前提是所选�
 
 `/plugin` 打开插件 dock，分为**本会话**组件与**全局** profile 组合包；Tab 切换视图，Enter 切换选中项，`r` 重新加载；`/plugin add|remove|enable|disable` 可从命令行管理 profile。
 
-`/config` 在编辑器下方打开结构化配置 dock：标题/副标题、readiness 行（`就绪`、`降级` 或 `只读`）、每个分类一个 tab，以及 label/value/description 三列行；Tab 或 ←/→ 切换 tab，↑/↓ 与 PgUp/PgDn 移动，Enter 打开或切换（只读行会解释原因），`/` 开始筛选（Esc 清除），Esc 关闭。footer 只列出当前行可用的动作。面板按归属层分组显示设置。模型与推理强度会打开与 `/model`、`/effort` 相同的选择器；权限区切换当前会话的预设。终端显示值可编辑：样式与动画切换，语言与 busy-Enter 循环，卡片行数、transcript 窗口与标题使用行内输入。写入会持久化到 profile 的 volatile `terminal-ui` 字段并应用到运行中的终端；`screen` 保持只读，因为切换渲染模式会重新挂载终端表面。
+`/config` 在编辑器下方打开结构化配置 dock：标题/副标题、readiness 行（`就绪`、`降级` 或 `只读`）、每个分类一个 tab，以及 label/value/description 三列行；Tab 或 ←/→ 切换 tab，↑/↓ 与 PgUp/PgDn 移动，Enter 打开或切换（只读行会解释原因），`/` 开始筛选（Esc 清除），Esc 关闭。footer 只列出当前行可用的动作。面板按归属层分组显示设置。模型与推理强度会打开与 `/model`、`/effort` 相同的选择器；权限区切换当前会话的预设。终端显示值可编辑：样式与动画切换，语言、busy-Enter 与 OSC 7501 程序状态（`auto`、`always`、`off`）循环，卡片行数、transcript 窗口与标题使用行内输入。写入会持久化到 profile 的 volatile `terminal-ui` 字段并应用到运行中的终端；`screen` 保持只读，因为切换渲染模式会重新挂载终端表面。
 
 ### 界面语言
 

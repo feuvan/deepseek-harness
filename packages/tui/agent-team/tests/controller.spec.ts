@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
+import type { SubagentDescendantListEntry } from '@deepseek-ai/dsh-subagent'
 import type { DockComponent } from '../src/types.ts'
 import { TeamController } from '../src/controller.ts'
 import { copy, setCopyLocale } from '../src/copy.ts'
@@ -103,6 +104,119 @@ describe('TeamController install', () => {
 
     expect(installed.harness.services.projections.listenerCount()).toBe(0)
     expect(discovery?.signal?.aborted).toBe(true)
+  })
+
+  it('projects live subagent child records over ctx.terminalUi.registerProgramStatus and clears completed ones on the next root turn', async () => {
+    const installed = install({
+      // Even when Agent Teams task mode is off, ordinary subagent delegations report OSC 7501 child records.
+      descendants: [
+        memberEntry({ id: 'historical-1', path: 'historical', label: 'Old turn' }),
+        memberEntry({ id: 'worker-1', path: 'lead/reviewer', label: 'Review diff', depth: 2, parentId: 'lead-1' }),
+        memberEntry({ id: 'worker-2', path: 'background', label: 'Watch logs' }),
+        diagnosticEntry({ id: 'broken-1', path: 'corrupt-branch', reason: 'corrupt' }),
+      ],
+    })
+    // Wait for async listDescendants to settle.
+    await Promise.resolve()
+
+    // Historical inactive subagents do not emit stale records, while diagnostic branches report `error`.
+    expect(installed.harness.ui.programStatuses.has('subagent/historical')).toBe(false)
+    expect(installed.harness.ui.programStatuses.get('subagent/corrupt-branch')).toEqual({
+      state: 'error',
+      title: 'corrupt-branch',
+      message: 'corrupt',
+    })
+
+    // Live subagents start running -> report `working` (including unnamed/no-description rows).
+    const bareWorker: SubagentDescendantListEntry = {
+      kind: 'child',
+      id: sessionToken('worker-3').id,
+      mode: 'one-shot',
+      parentId: sessionToken('lead-session').id,
+      depth: 1,
+      path: 'bare',
+      activity: 'running',
+      hasChildren: false,
+    }
+    installed.harness.services.subagents.entries = [
+      ...installed.harness.services.subagents.entries,
+      bareWorker,
+    ]
+    installed.harness.services.agentStatuses.set('worker-1', 'running')
+    installed.harness.services.agentStatuses.set('worker-2', 'running')
+    installed.harness.services.agentStatuses.set('worker-3', 'running')
+    emitAgentEvent(installed.harness.ctx, 'agent/status', 'worker-1', 'running')
+    await waitFor(() => installed.harness.ui.programStatuses.has('subagent/bare'))
+
+    expect(installed.harness.ui.programStatuses.get('subagent/lead/reviewer')).toEqual({
+      state: 'working',
+      title: 'lead/reviewer',
+      message: 'Review diff',
+    })
+    expect(installed.harness.ui.programStatuses.get('subagent/background')).toEqual({
+      state: 'working',
+      title: 'background',
+      message: 'Watch logs',
+    })
+    expect(installed.harness.ui.programStatuses.get('subagent/bare')).toEqual({
+      state: 'working',
+      title: 'bare',
+    })
+
+    // `worker-1` and `worker-3` finish while `worker-2` stays running.
+    installed.harness.services.childTimings.set('worker-1', {
+      settledMs: 120,
+      lastTurnCompleted: true,
+      lastTurnEndedAt: 200,
+    })
+    installed.harness.services.agentStatuses.set('worker-1', 'idle')
+    installed.harness.services.agentStatuses.set('worker-3', 'idle')
+    emitAgentEvent(installed.harness.ctx, 'agent/status', 'worker-1', 'idle')
+    await Promise.resolve()
+
+    expect(installed.harness.ui.programStatuses.get('subagent/lead/reviewer')).toEqual({
+      state: 'done',
+      title: 'lead/reviewer',
+      message: 'Review diff',
+    })
+    expect(installed.harness.ui.programStatuses.get('subagent/bare')).toEqual({
+      state: 'done',
+      title: 'bare',
+    })
+
+    // Late `subagentTiming` update reporting `lastTurnCompleted: false` flips the settled child record to `error`.
+    installed.harness.services.childTimings.set('worker-3', {
+      settledMs: 80,
+      lastTurnCompleted: false,
+      lastTurnEndedAt: 210,
+    })
+    installed.harness.services.projections.emit(sessionToken('worker-3'), 'subagentTiming')
+    expect(installed.harness.ui.programStatuses.get('subagent/bare')).toEqual({
+      state: 'error',
+      title: 'bare',
+    })
+
+    // Removing a member from discovered descendants disposes its handle.
+    installed.harness.services.subagents.entries = installed.harness.services.subagents.entries.filter(
+      entry => String(entry.id) !== 'worker-3',
+    )
+    emitAgentEvent(installed.harness.ctx, 'agent/disposed', 'worker-3')
+    await waitFor(() => !installed.harness.ui.programStatuses.has('subagent/bare'))
+
+    // Opening a fresh turn on the root Session clears completed (`done`) child records while keeping running and error records.
+    installed.harness.ctx.emit('session/event', installed.harness.agent.session, {
+      type: 'turn/start',
+      seq: 1 as never,
+      time: 1,
+      data: { turn: 2 },
+    })
+    expect(installed.harness.ui.programStatuses.has('subagent/lead/reviewer')).toBe(false)
+    expect(installed.harness.ui.programStatuses.get('subagent/background')?.state).toBe('working')
+    expect(installed.harness.ui.programStatuses.get('subagent/corrupt-branch')?.state).toBe('error')
+
+    // Disposing the controller clears all remaining child records.
+    installed.dispose()
+    expect(installed.harness.ui.programStatuses.size).toBe(0)
   })
 })
 
@@ -357,7 +471,7 @@ describe('TeamController teammate transcript', () => {
     expect(dockText(installed)).toContain(copy.team.title)
 
     dockComponent(installed).handleInput('\r')
-    await waitFor(() => installed.harness.services.observed.length === 2)
+    await waitFor(() => installed.harness.services.observed.length === 2 && dockText(installed).includes(copy.team.memberTitle('reviewer')))
     installed.harness.ui.docks.at(-1)?.close()
     expect(dockText(installed)).toContain(copy.team.title)
   })

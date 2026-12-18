@@ -14,6 +14,7 @@ import { displayText } from './display-text.ts'
 import type { BusyEnter } from './config.ts'
 import type { LocaleConfig } from './locale.ts'
 import type { Palette } from './palette.ts'
+import type { ProgramStatusMode } from './program-status.ts'
 
 /** The configuration categories the panel renders, in display order. */
 export type ConfigSection = 'model' | 'permissions' | 'display'
@@ -83,7 +84,16 @@ export interface ConfigTeamMode {
 }
 
 /** Fields shown in the terminal-display section. */
-export type DisplayField = 'color' | 'animation' | 'previewLines' | 'windowBlocks' | 'title' | 'locale' | 'busyEnter' | 'screen'
+export type DisplayField =
+  | 'color'
+  | 'animation'
+  | 'previewLines'
+  | 'windowBlocks'
+  | 'title'
+  | 'locale'
+  | 'busyEnter'
+  | 'programStatus'
+  | 'screen'
 
 /** The terminal display values the profile configuration owns. */
 export interface ConfigDisplayState {
@@ -101,6 +111,8 @@ export interface ConfigDisplayState {
   readonly locale: LocaleConfig
   /** Delivery mode plain Enter uses while the Agent runs. */
   readonly busyEnter: BusyEnter
+  /** OSC 7501 program-status reporting mode. */
+  readonly programStatus: ProgramStatusMode
   /** Renderer ownership. */
   readonly screen: string
 }
@@ -476,7 +488,7 @@ function displayRows(deps: ConfigPanelDeps): ConfigRow[] {
     toggle: true,
     activate: action(field),
   })
-  const cycle = (field: 'locale' | 'busyEnter', value: string, values: readonly string[]): ConfigRow => ({
+  const cycle = (field: 'locale' | 'busyEnter' | 'programStatus', value: string, values: readonly string[]): ConfigRow => ({
     id: `display.${field}`,
     section: 'display',
     label: field,
@@ -506,6 +518,7 @@ function displayRows(deps: ConfigPanelDeps): ConfigRow[] {
     prompt('title', display.title),
     cycle('locale', display.locale, ['auto', 'en', 'zh']),
     cycle('busyEnter', display.busyEnter, ['queue', 'steer']),
+    cycle('programStatus', display.programStatus, ['auto', 'always', 'off']),
     displayRow('screen', display.screen),
     {
       id: 'display.cards',

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package provides the Agent Teams interface for `dsh tui`. It registers through the terminal's `ctx.terminalUi` contribution seam: a compact strip above the composer, a `/team` command, and a read-only Members / Shared tasks dock with teammate transcripts. The terminal app composes it; the base composition supplies the Team service and tools, and Team mode is a saved per-Session switch. The plugin is inert in compositions that have no terminal contribution seam, so other surfaces mount their own Team interfaces.
+This package provides the Agent Teams interface for `dsh tui`. It registers through the terminal's `ctx.terminalUi` contribution seam: a compact strip above the composer, a `/team` command, a read-only Members / Shared tasks dock with teammate transcripts, and OSC 7501 child status records (`id=subagent/...`) for live subagent runs. The terminal app composes it; the base composition supplies the Team service and tools, and Team mode is a saved per-Session switch. The plugin is inert in compositions that have no terminal contribution seam, so other surfaces mount their own Team interfaces.
 
 ## Table of Contents
 
@@ -32,13 +32,13 @@ The dock mirrors the native panel as a read-only view: counted Members and Share
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-`src/index.ts` optionally injects `terminalUi` and installs a `TeamController`. The controller reads the Lead Session's `agentTeam` projection and the direct-child `subagentCatalog` seed through `ctx.sessionProjections`, refines member rows asynchronously with `ctx.subagents.listDescendants`, reads live turn state through `ctx.agents`, and reads teammate history through `ctx.sessionQuery`. Presentation lives in `src/components/`: the strip, the member/task panel, and the transcript viewer; `src/copy.ts` owns English and Chinese copy selected from the seam's resolved locale. All registrations and subscriptions are Cordis effects and unwind on disposal.
+`src/index.ts` optionally injects `terminalUi` and installs a `TeamController`. The controller reads the Lead Session's `agentTeam` projection and the direct-child `subagentCatalog` seed through `ctx.sessionProjections`, refines member rows asynchronously with `ctx.subagents.listDescendants`, reads live turn state through `ctx.agents`, projects live subagent execution and settlement outcomes (`working`, `done`, `error`) into OSC 7501 child records via `ctx.terminalUi.registerProgramStatus`, and reads teammate history through `ctx.sessionQuery`. Presentation lives in `src/components/`: the strip, the member/task panel, and the transcript viewer; `src/copy.ts` owns English and Chinese copy selected from the seam's resolved locale. All registrations and subscriptions are Cordis effects and unwind on disposal.
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Optional seam injection and effect lifetime |
-| [`src/controller.ts`](src/controller.ts) | Projection, member cache, command, dock, and read-only transcript/task viewing |
-| [`src/team.ts`](src/team.ts) | Read-only projection and derived teammate rows with counts |
+| [`src/controller.ts`](src/controller.ts) | Projection, member cache, OSC 7501 child records, command, dock, and read-only transcript/task viewing |
+| [`src/team.ts`](src/team.ts) | Read-only projection, derived teammate rows, subagent timing lookup, OSC 7501 record ids, and counts |
 | [`src/components/`](src/components/) | Strip, member/task panel, transcript viewer |
 | [`src/copy.ts`](src/copy.ts) | English and Chinese copy |
 | [`src/types.ts`](src/types.ts) | Structural seam and palette contracts |

@@ -6293,6 +6293,12 @@ export interface Config {
   locale: LocaleConfig
   /** Delivery mode plain Enter uses while the presented Agent is running. */
   busyEnter: BusyEnter
+  /**
+   * OSC 7501 program-status reporting: `auto` emits after the terminal confirms
+   * `OSC 7501 ; ?`, `always` emits unconditionally (for example through `tmux`
+   * passthrough), and `off` disables emission.
+   */
+  programStatus: ProgramStatusMode
   /** Renderer ownership: inline keeps history in the terminal scrollback. */
   screen: ScreenMode
 }
@@ -6302,6 +6308,9 @@ export type LocaleConfig = Locale | 'auto'
 
 /** Delivery mode plain Enter uses while the presented Agent is running. */
 export type BusyEnter = 'queue' | 'steer'
+
+/** Configured emission policy for OSC 7501 sequences. */
+export type ProgramStatusMode = 'auto' | 'always' | 'off'
 
 /** Which renderer the terminal front door owns. */
 export type ScreenMode = 'inline' | 'fullscreen'

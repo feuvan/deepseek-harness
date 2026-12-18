@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包提供 `dsh tui` 的 Agent Teams 界面。它通过终端的 `ctx.terminalUi` 贡献 seam 注册：编辑器上方的紧凑状态行、`/team` 命令，以及只读的 Members / Shared tasks dock 与 teammate transcript。终端应用组装本包；基础组合提供 Team 服务与工具，Team 模式是按 Session 保存的开关。没有终端贡献 seam 的组合中本插件保持静默，由对应界面提供自己的 Team 入口。
+本包提供 `dsh tui` 的 Agent Teams 界面。它通过终端的 `ctx.terminalUi` 贡献 seam 注册：编辑器上方的紧凑状态行、`/team` 命令、只读的 Members / Shared tasks dock 与 teammate transcript，以及面向实时 subagent 运行的 OSC 7501 子状态记录（`id=subagent/...`）。终端应用组装本包；基础组合提供 Team 服务与工具，Team 模式是按 Session 保存的开关。没有终端贡献 seam 的组合中本插件保持静默，由对应界面提供自己的 Team 入口。
 
 ## 目录
 
@@ -32,13 +32,13 @@ dock 对齐 native 面板，是只读视图：带计数的 Members 与 Shared ta
 <details>
 <summary>实现内幕——点击展开</summary>
 
-`src/index.ts` 可选注入 `terminalUi` 并安装 `TeamController`。控制器通过 `ctx.sessionProjections` 读取 Lead Session 的 `agentTeam` 投影与直接子级 `subagentCatalog` 种子，通过 `ctx.subagents.listDescendants` 异步补全成员行，通过 `ctx.agents` 读取实时回合状态，通过 `ctx.sessionQuery` 读取 teammate 历史。展示代码位于 `src/components/`：状态行、成员/任务面板与 transcript 查看器；`src/copy.ts` 保存从 seam 解析出的 locale 选定的中英文文案。所有注册与订阅都是 Cordis effect，随销毁释放。
+`src/index.ts` 可选注入 `terminalUi` 并安装 `TeamController`。控制器通过 `ctx.sessionProjections` 读取 Lead Session 的 `agentTeam` 投影与直接子级 `subagentCatalog` 种子，通过 `ctx.subagents.listDescendants` 异步补全成员行，通过 `ctx.agents` 读取实时回合状态，通过 `ctx.terminalUi.registerProgramStatus` 将实时 subagent 执行与结束结果（`working`、`done`、`error`）映射为 OSC 7501 子记录，并通过 `ctx.sessionQuery` 读取 teammate 历史。展示代码位于 `src/components/`：状态行、成员/任务面板与 transcript 查看器；`src/copy.ts` 保存从 seam 解析出的 locale 选定的中英文文案。所有注册与订阅都是 Cordis effect，随销毁释放。
 
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 可选的 seam 注入与 effect 生命周期 |
-| [`src/controller.ts`](src/controller.ts) | 投影、成员缓存、命令、dock 与只读 transcript/任务查看 |
-| [`src/team.ts`](src/team.ts) | 只读投影与派生成员行及计数 |
+| [`src/controller.ts`](src/controller.ts) | 投影、成员缓存、OSC 7501 子记录、命令、dock 与只读 transcript/任务查看 |
+| [`src/team.ts`](src/team.ts) | 只读投影、派生成员行、subagent 计时查询、OSC 7501 记录标识与计数 |
 | [`src/components/`](src/components/) | 状态行、成员/任务面板、transcript 查看器 |
 | [`src/copy.ts`](src/copy.ts) | 中英文文案 |
 | [`src/types.ts`](src/types.ts) | 结构化 seam 与 palette 契约 |

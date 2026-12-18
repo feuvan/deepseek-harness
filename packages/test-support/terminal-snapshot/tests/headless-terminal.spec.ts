@@ -162,11 +162,67 @@ describe('HeadlessTerminal', () => {
     expect(terminal.state().lines[0]).toBe('done')
   })
 
+  it('parses wire OSC 7501 reports, enforces receiver limits and control checks, inherits app, and clears subtrees', () => {
+    const terminal = createTerminal({ columns: 20, rows: 3 })
+    const b64 = (text: string): string => Buffer.from(text, 'utf8').toString('base64')
+
+    terminal.write(`\x1b]7501;state=working:app=dsh:progress=40:msg=${b64('Building workspace')}\x1b\\`)
+    expect(terminal.programStatus).toEqual({
+      state: 'working',
+      app: 'dsh',
+      progress: 40,
+      message: 'Building workspace',
+    })
+    expect(terminal.state().programStatus).toBe('working')
+
+    // Child record inherits `app=dsh` from the root record.
+    terminal.write(`\x1b]7501;state=blocked:kind=permission:id=subagent/reviewer:title=${b64('reviewer')}:msg=${b64('Approve edit?')}\x07`)
+    expect(terminal.programStatusRecords.get('subagent/reviewer')).toEqual({
+      state: 'blocked',
+      id: 'subagent/reviewer',
+      app: 'dsh',
+      kind: 'permission',
+      title: 'reviewer',
+      message: 'Approve edit?',
+    })
+
+    // Split chunks across writes still reassemble into one accepted report.
+    terminal.write('\x1b]7501;state=working:id=subagent/reviewer/nested')
+    expect(terminal.programStatusRecords.has('subagent/reviewer/nested')).toBe(false)
+    terminal.write(`:title=${b64('nested')}\x1b\\`)
+    expect(terminal.programStatusRecords.get('subagent/reviewer/nested')).toMatchObject({
+      state: 'working',
+      id: 'subagent/reviewer/nested',
+      app: 'dsh',
+      title: 'nested',
+    })
+
+    // Invalid reports (control character in decoded msg, malformed id, unknown state) are discarded whole.
+    terminal.write(`\x1b]7501;state=done:app=dsh:msg=${b64('bad\nnewline')}\x1b\\`)
+    terminal.write('\x1b]7501;state=done:id=bad//id\x1b\\')
+    terminal.write('\x1b]7501;state=future_state:app=dsh\x1b\\')
+    expect(terminal.programStatus?.state).toBe('working')
+
+    // Subtree clear removes `subagent/reviewer` and `subagent/reviewer/nested` while keeping root.
+    terminal.write('\x1b]7501;state=clear:id=subagent/reviewer\x1b\\')
+    expect(terminal.programStatusRecords.has('subagent/reviewer')).toBe(false)
+    expect(terminal.programStatusRecords.has('subagent/reviewer/nested')).toBe(false)
+    expect(terminal.programStatus?.state).toBe('working')
+
+    // Root clear removes everything.
+    terminal.write('\x1b]7501;state=clear\x1b\\')
+    expect(terminal.programStatus).toBeUndefined()
+    expect(terminal.programStatusRecords.size).toBe(0)
+    expect(terminal.programStatusHistory.length).toBe(5)
+  })
+
   it('is exported from the package entry beside the projection and PTY helpers', () => {
     expect(Object.keys(harness).sort()).toEqual([
       'HeadlessTerminal',
+      'Osc7501RecordStore',
       'PtyProcess',
       'formatTerminalState',
+      'parseOsc7501Payload',
       'projectTerminalState',
       'terminalStyleViolations',
     ])

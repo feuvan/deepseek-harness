@@ -87,8 +87,8 @@ export interface StartUserBashOptions {
   readonly card: UserBashCardSink
   /** Register an injected `UserMessage` id so live log commit does not duplicate the card. */
   readonly recordInjectedMessage: (id: MessageId) => void
-  /** Called once in `finally` when the run finishes. */
-  readonly onDone: () => void
+  /** Called once when the run finishes with its settled facts. */
+  readonly onDone: (settled: SettledUserBash) => void
   /** Optional output-poll interval in milliseconds (default `60`). */
   readonly pollIntervalMs?: number
 }
@@ -299,7 +299,7 @@ export function startUserBashCommand(options: StartUserBashOptions): ActiveBashR
       options.recordInjectedMessage(message.id)
       options.agent.inject(message)
     }
-    options.onDone()
+    options.onDone(settled)
   })()
 
   return {

@@ -38,10 +38,10 @@ import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { AdmittedPromptContentPart, ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentAdmissionPart } from '@deepseek-ai/dsh-attachment/types'
 import { readClipboardImage } from '../../src/clipboard.ts'
-import { createSession, mountSessions } from '../support/fakes.ts'
+import { createSession, mountSessions, testTool } from '../support/fakes.ts'
 
 vi.mock('../../src/clipboard.ts', () => ({ readClipboardImage: vi.fn() }))
-import { sessionTitle, toolCall, toolResult, userMessage } from '../support/events.ts'
+import { assistantMessage, sessionTitle, toolCall, toolResult, turnEnd, turnStart, userMessage } from '../support/events.ts'
 import {
   agentDouble, agentsDouble, appExitDouble, commandsDouble, freshContext,
   agentPresetsDouble, headlessSession, llmDouble, observation, projectionsDouble, queuedMessage,
@@ -3609,13 +3609,300 @@ describe('TerminalApp activity reporting', () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    const setProgramStatus = vi.spyOn(harness.terminal.headless, 'setProgramStatus').mockImplementation((status) => {
-      if (status.state === 'clear') throw new Error('terminal gone')
+    expect(harness.terminal.headless.programStatus?.state).toBe('idle')
+
+    const write = vi.spyOn(harness.terminal.headless, 'write').mockImplementation((data) => {
+      if (data.includes('7501;state=clear')) throw new Error('terminal gone')
     })
 
     expect(() => { harness.app.dispose() }).not.toThrow()
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('\x1b]7501;state=clear\x1b\\'))
+  })
 
-    expect(setProgramStatus).toHaveBeenCalledWith(expect.objectContaining({ state: 'clear' }))
+  it('discriminates permission vs multi-step question modals, tool/todo working progress, done/error outcomes, and input/focus acknowledgement', async () => {
+    const historicalEvents = [
+      turnStart(0, 1),
+      assistantMessage(1, 1, 1, [{ type: 'text', text: 'Historical reply' }]),
+      turnEnd(2, 1, { kind: 'completed' }),
+    ]
+    const harness = await lifecycleHarness({
+      seed: historicalEvents,
+      read: async () => observation(historicalEvents),
+      services: {
+        tools: toolsDouble(name => name === 'bash'
+          ? testTool('bash', {
+            presentCall: () => ({ card: 'terminal', title: 'pnpm test', description: 'Run unit tests' }),
+          })
+          : undefined),
+      },
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    // Historical completed turn in replayed history must stay `idle` at startup.
+    expect(harness.terminal.headless.programStatus).toEqual({ state: 'idle', app: 'dsh' })
+
+    // Start live turn 2 with a tool call and todo checklist progress.
+    harness.agent.setStatus('running')
+    harness.ctx.emit('agent/status', { agent: harness.agent.agent, status: 'running' })
+    harness.session.append('turn/start', turnStart(3, 2).data)
+    harness.session.append('tool/call', toolCall(4, 2, 1, 'call-1', 'bash', '{}').data)
+    harness.projections.values.todos = [
+      { id: '1', content: 'step 1', status: 'completed' },
+      { id: '2', content: 'step 2', status: 'in_progress' },
+    ]
+    harness.projections.emit(harness.session)
+
+    expect(harness.terminal.headless.programStatus).toEqual({
+      state: 'working',
+      app: 'dsh',
+      message: 'Run unit tests',
+      progress: 50,
+    })
+
+    // Approval modal reports `kind: 'permission'` with tool name and reason, and turns off OSC 9;4 progress while blocked.
+    const approvalPromise = harness.ctx.waterfall('approval/request', {
+      agent: harness.agent.agent,
+      toolName: 'bash',
+      reason: 'Execute command outside sandbox',
+    }, () => Promise.resolve('unavailable'))
+    const approvalPanel = await dockPanel(harness)
+    await vi.waitFor(() => {
+      expect(harness.terminal.headless.programStatus).toEqual({
+        state: 'blocked',
+        app: 'dsh',
+        kind: 'permission',
+        message: 'bash: Execute command outside sandbox',
+      })
+    })
+    expect(harness.terminal.headless.progress).toBe(false)
+    press(approvalPanel, 'a')
+    await expect(approvalPromise).resolves.toBe('allowed-once')
+
+    // Multi-question modal reports `kind: 'question'` with batch progress (0% -> 50%).
+    const questionPromise = harness.ctx.waterfall('user-questions/request', {
+      agent: harness.agent.agent,
+      questions: [
+        { id: 'q1', question: 'First choice?', options: [{ label: 'A' }] },
+        { id: 'q2', question: 'Second choice?', options: [{ label: 'B' }] },
+      ],
+    }, () => Promise.resolve({ answers: [] }))
+    const questionPanel = await dockPanel(harness)
+    await vi.waitFor(() => {
+      expect(harness.terminal.headless.programStatus).toEqual({
+        state: 'blocked',
+        app: 'dsh',
+        kind: 'question',
+        message: 'First choice?',
+        progress: 0,
+      })
+    })
+    press(questionPanel, '\r')
+    await vi.waitFor(() => {
+      expect(harness.terminal.headless.programStatus).toEqual({
+        state: 'blocked',
+        app: 'dsh',
+        kind: 'question',
+        message: 'Second choice?',
+        progress: 50,
+      })
+    })
+    press(questionPanel, '\r')
+    await expect(questionPromise).resolves.toEqual({
+      answers: [
+        { id: 'q1', selected: ['A'] },
+        { id: 'q2', selected: ['B'] },
+      ],
+    })
+
+    // Settle tool and turn with `completed` -> emits `done` with the assistant summary.
+    harness.session.append(
+      'tool/result',
+      toolResult(5, 2, 1, 'call-1', [{ type: 'text', text: 'ok' }]).data,
+      { surfaceOp: 'append' },
+    )
+    harness.session.append(
+      'assistant/message',
+      assistantMessage(6, 2, 1, [{ type: 'text', text: 'All tests passed.\nDetails follow.' }]).data,
+      { surfaceOp: 'append' },
+    )
+    harness.session.append('turn/end', turnEnd(7, 2, { kind: 'completed' }).data)
+    harness.agent.setStatus('idle')
+    harness.ctx.emit('agent/status', { agent: harness.agent.agent, status: 'idle' })
+
+    expect(harness.terminal.headless.programStatus).toEqual({
+      state: 'done',
+      app: 'dsh',
+      message: 'All tests passed.',
+    })
+
+    // Focus-out (`CSI O`) keeps `done`, whereas focus-in (`CSI I`) acknowledges it back to `idle`.
+    harness.terminal.headless.press('\x1b[O')
+    expect(harness.terminal.headless.programStatus?.state).toBe('done')
+    harness.terminal.headless.press('\x1b[I')
+    expect(harness.terminal.headless.programStatus).toEqual({ state: 'idle', app: 'dsh' })
+
+    // Failed turn emits `error`, and a keypress resets it to `idle`; user-aborted turn emits `idle` directly.
+    harness.agent.setStatus('running')
+    harness.ctx.emit('agent/status', { agent: harness.agent.agent, status: 'running' })
+    harness.session.append('turn/start', turnStart(8, 3).data)
+    harness.session.append('turn/end', turnEnd(9, 3, {
+      kind: 'error',
+      error: { code: 'RATE_LIMIT', message: 'Quota exceeded' },
+    }).data)
+    harness.agent.setStatus('idle')
+    harness.ctx.emit('agent/status', { agent: harness.agent.agent, status: 'idle' })
+
+    expect(harness.terminal.headless.programStatus).toEqual({
+      state: 'error',
+      app: 'dsh',
+      message: 'RATE_LIMIT: Quota exceeded',
+    })
+    harness.terminal.headless.press('x')
+    expect(harness.terminal.headless.programStatus).toEqual({ state: 'idle', app: 'dsh' })
+
+    harness.agent.setStatus('running')
+    harness.ctx.emit('agent/status', { agent: harness.agent.agent, status: 'running' })
+    harness.session.append('turn/start', turnStart(10, 4).data)
+    harness.session.append('turn/end', turnEnd(11, 4, {
+      kind: 'aborted',
+      reason: { kind: 'user' },
+    }).data)
+    harness.agent.setStatus('idle')
+    harness.ctx.emit('agent/status', { agent: harness.agent.agent, status: 'idle' })
+
+    expect(harness.terminal.headless.programStatus).toEqual({ state: 'idle', app: 'dsh' })
+  })
+
+  it('registers contributed child records, reports /terminal diagnostics, and leaves state=error on fatal exit', async () => {
+    let reads = 0
+    const harness = await lifecycleHarness({
+      read: async () => {
+        reads += 1
+        if (reads > 1) throw new Error('fatal storage loss')
+        return observation([])
+      },
+    })
+    // Pre-start child registration attaches when `startTerminal` builds the session.
+    const child = harness.app.registerProgramStatus('subagent/researcher', {
+      state: 'working',
+      title: 'researcher',
+      message: 'Scanning packages',
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    expect(harness.terminal.headless.programStatusRecords.get('subagent/researcher')).toEqual({
+      state: 'working',
+      id: 'subagent/researcher',
+      app: 'dsh',
+      title: 'researcher',
+      message: 'Scanning packages',
+    })
+
+    await submitLine(harness, '/terminal')
+    expect(dockText(harness.app)).toContain('program status (OSC 7501): auto · supported')
+    expect(dockText(harness.app)).toContain('children=1')
+
+    child.dispose()
+    expect(harness.terminal.headless.programStatusRecords.has('subagent/researcher')).toBe(false)
+
+    // Triggering a fatal runtime failure leaves a surviving `state=error` root record after teardown.
+    harness.ctx.emit('agent/created', { agent: agentDouble({ session: harness.session }).agent, source: 'clear' })
+    await harness.awaitExit()
+
+    expect(harness.terminal.headless.programStatus).toEqual({
+      state: 'error',
+      app: 'dsh',
+      message: 'fatal storage loss',
+    })
+  })
+
+  it('covers pre-start child registration guards, live programStatus config changes, /terminal diagnostic modes, max-tokens/blocked outcomes, and legacy terminals', async () => {
+    const harness = await lifecycleHarness()
+    expect(() => harness.app.registerProgramStatus('bad//id')).toThrow(/invalid OSC 7501 record id/u)
+    const pendingHandle = harness.app.registerProgramStatus('subagent/pending')
+    expect(() => harness.app.registerProgramStatus('subagent/pending')).toThrow(/already registered/u)
+    pendingHandle.update({ state: 'working', title: 'pending', message: 'before start' })
+    const earlyDisposed = harness.app.registerProgramStatus('subagent/early')
+    earlyDisposed.dispose()
+    earlyDisposed.dispose()
+    earlyDisposed.update({ state: 'working', title: 'ignored' })
+
+    // Pre-start `/terminal` diagnostic formatting and `readTodoProgress` without an agent.
+    const formatDiag = Reflect.get(harness.app, 'formatProgramStatusDiagnostic') as () => string
+    const readTodo = Reflect.get(harness.app, 'readTodoProgress') as () => number | undefined
+    const parsePrompt = Reflect.get(harness.app, 'displayValue') as (field: string, value: string) => unknown
+    expect(readTodo.call(harness.app)).toBeUndefined()
+    expect(formatDiag.call(harness.app)).toBe(copy.terminal.programStatusPending('auto'))
+    harness.app.applyConfig(terminalConfig({ programStatus: 'off' }))
+    expect(formatDiag.call(harness.app)).toBe(copy.terminal.programStatusOff)
+    harness.app.applyConfig(terminalConfig({ programStatus: 'auto' }))
+
+    expect(parsePrompt.call(harness.app, 'programStatus', 'auto')).toBe('auto')
+    expect(parsePrompt.call(harness.app, 'programStatus', 'always')).toBe('always')
+    expect(parsePrompt.call(harness.app, 'programStatus', 'off')).toBe('off')
+    expect(parsePrompt.call(harness.app, 'programStatus', 'bogus')).toBeUndefined()
+
+    harness.start()
+    await harness.awaitStarted()
+
+    expect(harness.terminal.headless.programStatusRecords.get('subagent/pending')).toEqual({
+      state: 'working',
+      id: 'subagent/pending',
+      app: 'dsh',
+      title: 'pending',
+      message: 'before start',
+    })
+    pendingHandle.update({ state: 'done', title: 'pending', message: 'finished' })
+    expect(harness.terminal.headless.programStatusRecords.get('subagent/pending')?.state).toBe('done')
+    pendingHandle.dispose()
+    expect(harness.terminal.headless.programStatusRecords.has('subagent/pending')).toBe(false)
+
+    // Post-start registration delegates directly to the live controller.
+    const postHandle = harness.app.registerProgramStatus('subagent/post', { state: 'working', title: 'post' })
+    expect(harness.terminal.headless.programStatusRecords.has('subagent/post')).toBe(true)
+    postHandle.dispose()
+
+    // Diagnostic modes: `off`, `always` (while unconfirmed), `unsupported`, and `pending`.
+    const controller = harness.terminal.session.programStatus!
+    harness.app.applyConfig(terminalConfig({ programStatus: 'off' }))
+    expect(formatDiag.call(harness.app)).toContain('off')
+
+    Reflect.set(controller, 'detectionValue', 'pending')
+    harness.app.applyConfig(terminalConfig({ programStatus: 'always' }))
+    expect(formatDiag.call(harness.app)).toContain('always')
+
+    harness.app.applyConfig(terminalConfig({ programStatus: 'auto' }))
+    expect(formatDiag.call(harness.app)).toBe(copy.terminal.programStatusPending('auto'))
+    controller.confirmUnsupported()
+    expect(formatDiag.call(harness.app)).toBe(copy.terminal.programStatusUnsupported)
+    controller.confirmSupported()
+
+    // Turn outcomes without assistant prose: `completed` (fallback copy), `max-tokens`, and `blocked`.
+    harness.session.append('turn/start', turnStart(0, 1).data)
+    harness.session.append('turn/end', turnEnd(1, 1, { kind: 'completed' }).data)
+    expect(harness.terminal.headless.programStatus).toEqual({
+      state: 'done',
+      app: 'dsh',
+      message: copy.activity.done,
+    })
+
+    harness.session.append('turn/start', turnStart(2, 2).data)
+    harness.session.append('turn/end', turnEnd(3, 2, { kind: 'max-tokens' }).data)
+    expect(harness.terminal.headless.programStatus).toEqual({
+      state: 'done',
+      app: 'dsh',
+      message: copy.activity.maxTokens,
+    })
+
+    harness.session.append('turn/start', turnStart(4, 3).data)
+    harness.session.append('turn/end', turnEnd(5, 3, { kind: 'blocked' }).data)
+    expect(harness.terminal.headless.programStatus).toEqual({
+      state: 'error',
+      app: 'dsh',
+      message: copy.activity.turnBlocked,
+    })
   })
 
   it('ignores activity updates before the terminal exists', async () => {

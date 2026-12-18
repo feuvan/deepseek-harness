@@ -15,7 +15,7 @@ import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type {} from '@deepseek-ai/dsh-user-questions'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { parseBashContextMessage, type BashMode, type UserBashCardSink } from './bash-mode.ts'
 import { copy } from './copy.ts'
 import { reasoningPreviewLines, type ReasoningVisibility } from './reasoning.ts'
@@ -73,6 +73,7 @@ interface PendingTool {
   readonly block: ToolCardBlock
   readonly args: unknown
   readonly name: string
+  readonly view: ToolCallView | undefined
 }
 
 /** Any block component hosted directly in the ordered transcript container. */
@@ -95,6 +96,8 @@ export class TerminalTranscript {
   private mode: CardMode = 'collapsed'
   private level: ReasoningVisibility = 'standard'
   private turnStart: number | undefined
+  private compacting = false
+  private lastTurnAssistantText: string | undefined
   private batchDepth = 0
   private batchRenderPending = false
 
@@ -154,6 +157,36 @@ export class TerminalTranscript {
     this.deps.requestRender()
   }
 
+  /**
+   * Describe the presented Agent's current in-flight compaction or tool call
+   * for OSC 7501 `working` reports.
+   * @returns single-line activity description, or `undefined` when no compaction or tool call is pending.
+   */
+  activeActivityMessage(): string | undefined {
+    if (this.compacting) return copy.activity.compacting
+    if (this.pendingTools.size === 0) return undefined
+    let latest: PendingTool | undefined
+    for (const item of this.pendingTools.values()) latest = item
+    /* v8 ignore next -- pendingTools.size > 0 guarantees at least one item */
+    if (latest === undefined) return undefined
+    const label = formatPendingToolLabel(latest)
+    return this.pendingTools.size > 1 ? `${label} (+${String(this.pendingTools.size - 1)})` : label
+  }
+
+  /**
+   * First non-empty line of the latest settled assistant response in the active
+   * or most recently closed turn.
+   * @returns single-line summary, or `undefined` when the turn produced no prose.
+   */
+  lastAssistantSummary(): string | undefined {
+    if (this.lastTurnAssistantText === undefined) return undefined
+    for (const rawLine of this.lastTurnAssistantText.split('\n')) {
+      const trimmed = rawLine.trim()
+      if (trimmed !== '') return trimmed
+    }
+    return undefined
+  }
+
   /** Remove every rendered block and pending pairing. */
   clear(): void {
     this.blocks.length = 0
@@ -162,6 +195,8 @@ export class TerminalTranscript {
     this.attemptByStep.clear()
     this.pendingTools.clear()
     this.turnStart = undefined
+    this.compacting = false
+    this.lastTurnAssistantText = undefined
     this.component.clear()
     this.requestRender()
   }
@@ -306,18 +341,26 @@ export class TerminalTranscript {
       }
       case 'turn/start':
         this.turnStart = Date.now()
+        this.compacting = false
+        this.lastTurnAssistantText = undefined
         this.requestRender()
         break
       case 'turn/end':
         this.turnStart = undefined
+        this.compacting = false
         this.appendTurnEnd(event.data.reason)
         break
+      case 'compaction/start':
+        this.compacting = true
+        break
       case 'compaction/summary': {
+        this.compacting = false
         const tokens = event.data.shadowedTokenCount
         this.appendBlock(new NoticeBlock(`${copy.notice.compacted} (${String(tokens)} tokens)`, this.context))
         break
       }
       case 'compaction/end':
+        this.compacting = false
         if (event.data.error !== undefined) {
           this.appendBlock(new NoticeBlock(`${copy.notice.compactionFailed}: ${event.data.error}`, this.context, 'warning'))
         }
@@ -408,6 +451,7 @@ export class TerminalTranscript {
     this.dropPendingStep(`${String(data.turn)}:${String(data.step)}`)
     const text = textOf(data.message.content, 'text')
     const reasoning = textOf(data.message.content, 'reasoning')
+    if (text.trim() !== '') this.lastTurnAssistantText = text
     if (text === '' && reasoning === '') return
     const block = new AssistantBlock(this.context)
     block.setReasoningPreview(reasoningPreviewLines(this.level))
@@ -438,7 +482,7 @@ export class TerminalTranscript {
     const view = presenterCall(definition, args)
       ?? (data.name === 'exit_plan_mode' ? { card: 'generic' as const, title: data.name, rawInput: args } : undefined)
     const block = new ToolCardBlock(data.name, view, this.context)
-    this.pendingTools.set(data.callId, { block, args, name: data.name })
+    this.pendingTools.set(data.callId, { block, args, name: data.name, view })
     this.appendBlock(block)
   }
 
@@ -595,6 +639,16 @@ export class TerminalTranscript {
     this.blocks.splice(index, 1)
     this.requestRender()
   }
+}
+
+function formatPendingToolLabel(pending: PendingTool): string {
+  const view = pending.view
+  if (view === undefined) return pending.name
+  if (view.card === 'terminal') {
+    if (view.description !== undefined && view.description.trim() !== '') return view.description
+    return view.title.trim() === '' ? pending.name : `$ ${view.title}`
+  }
+  return view.title.trim() === '' ? pending.name : view.title
 }
 
 /**

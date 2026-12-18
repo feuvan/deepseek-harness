@@ -14,12 +14,25 @@ import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type { TeamMemberRow } from './team.ts'
-import { deriveMemberRows, memberRunning, readMemberCatalog, readTeamProjection } from './team.ts'
+import {
+  deriveMemberRows,
+  memberRunning,
+  readMemberCatalog,
+  readMemberTiming,
+  readTeamProjection,
+  subagentRecordId,
+} from './team.ts'
 import { copy, setCopyLocale } from './copy.ts'
 import { TeamMemberPanel } from './components/team-member-panel.ts'
 import { TeamPanel } from './components/team-panel.ts'
 import { TeamStrip } from './components/team-strip.ts'
-import type { TerminalUiLike } from './types.ts'
+import type { ChildProgramStatus, ProgramStatusHandle, TerminalUiLike } from './types.ts'
+
+/** Tracked OSC 7501 child-record lease for one live subagent Session. */
+interface SubagentStatusEntry {
+  readonly handle: ProgramStatusHandle
+  settled: 'done' | 'error' | undefined
+}
 
 /** Read-only Agent Teams controller bound to one terminal launch. */
 export class TeamController {
@@ -32,6 +45,8 @@ export class TeamController {
   private discovery: AbortController | undefined
   private teamStop: (() => void) | undefined
   private memberStop: (() => void) | undefined
+  private trackedRootId: SessionId | undefined
+  private readonly statusHandles = new Map<string, SubagentStatusEntry>()
 
   /**
    * @param ctx - host context carrying the projection, subagent, query, and Agent services.
@@ -65,6 +80,11 @@ export class TeamController {
       this.ctx.on('agent/created', () => { this.refreshMembers() }),
       this.ctx.on('agent/disposed', () => { this.refreshMembers() }),
       this.ctx.on('agent/status', ({ agent }) => { this.memberStatusChanged(agent) }),
+      this.ctx.on('session/event', (session, event) => {
+        if (event.type === 'turn/start' && session.id === this.agent()?.session.id) {
+          this.clearCompletedProgramStatuses()
+        }
+      }),
     )
     const projections = this.ctx.get('sessionProjections')
     if (projections !== undefined) {
@@ -73,12 +93,17 @@ export class TeamController {
           this.refreshMembers()
           return
         }
+        if (key === 'subagentTiming' && this.statusHandles.has(String(session.id))) {
+          this.syncProgramStatuses()
+          return
+        }
         if (key === 'agentTeam' && session.id === this.agent()?.session.id) this.ui.requestRender()
       }))
     }
     this.refreshMembers()
     return () => {
       this.disposeSubscriptions()
+      this.clearAllProgramStatuses()
       this.closeTeamPanel()
       unregisterCommand()
       unregisterStrip()
@@ -117,9 +142,92 @@ export class TeamController {
    * The strip reads the projection live, so only the open dock needs the rows.
    */
   private applyMembers(): void {
+    this.syncProgramStatuses()
     const team = this.projection()
     if (this.teamPanel.active && team !== undefined) this.teamPanel.setTeam(team, this.members)
     this.ui.requestRender()
+  }
+
+  /** Dispose every active OSC 7501 child-record lease. */
+  private clearAllProgramStatuses(): void {
+    for (const entry of this.statusHandles.values()) {
+      entry.handle.dispose()
+    }
+    this.statusHandles.clear()
+    this.trackedRootId = undefined
+  }
+
+  /** Clear settled `'done'` subagent child records when the root Agent opens a fresh turn. */
+  private clearCompletedProgramStatuses(): void {
+    for (const [memberId, entry] of this.statusHandles) {
+      if (entry.settled === 'done') {
+        entry.handle.dispose()
+        this.statusHandles.delete(memberId)
+      }
+    }
+  }
+
+  /** Project live subagent execution and settlement states into OSC 7501 child records. */
+  private syncProgramStatuses(): void {
+    const rootId = this.agent()?.session.id
+    if (rootId !== this.trackedRootId) {
+      this.clearAllProgramStatuses()
+      this.trackedRootId = rootId
+    }
+    if (this.ui.registerProgramStatus === undefined || rootId === undefined) return
+
+    if (this.discovery === undefined) {
+      const presentMemberIds = new Set(this.members.map(member => member.id))
+      for (const [memberId, entry] of this.statusHandles) {
+        if (!presentMemberIds.has(memberId)) {
+          entry.handle.dispose()
+          this.statusHandles.delete(memberId)
+        }
+      }
+    }
+
+    const usedRecordIds = new Set<string>()
+    for (const entry of this.statusHandles.values()) {
+      usedRecordIds.add(entry.handle.id)
+    }
+
+    for (const member of this.members) {
+      const existing = this.statusHandles.get(member.id)
+      const running = memberRunning(this.ctx, member.id)
+      let desired: ChildProgramStatus | undefined
+      let settled: 'done' | 'error' | undefined
+      if (member.reason !== undefined) {
+        desired = { state: 'error', title: member.name, message: member.reason }
+        settled = 'error'
+      } else if (running) {
+        desired = {
+          state: 'working',
+          title: member.name,
+          ...(member.description === undefined ? {} : { message: member.description }),
+        }
+        settled = undefined
+      } else if (existing !== undefined) {
+        const timing = readMemberTiming(this.ctx, member.id)
+        const outcome: 'done' | 'error' = timing?.lastTurnCompleted === false ? 'error' : 'done'
+        desired = {
+          state: outcome,
+          title: member.name,
+          ...(member.description === undefined ? {} : { message: member.description }),
+        }
+        settled = outcome
+      }
+
+      if (desired === undefined) continue
+      if (existing !== undefined) {
+        existing.settled = settled
+        existing.handle.update(desired)
+        continue
+      }
+      const recordId = subagentRecordId(member, usedRecordIds)
+      usedRecordIds.add(recordId)
+      const handle = this.ui.registerProgramStatus(recordId, desired)
+      this.statusHandles.set(member.id, { handle, settled })
+    }
   }
 
   /**
@@ -130,14 +238,25 @@ export class TeamController {
    */
   private refreshMembers(): void {
     const agent = this.agent()
-    this.members = readMemberCatalog(this.ctx, agent)
-    this.applyMembers()
-    if (agent === undefined) return
-    const subagents = this.ctx.get('subagents')
-    if (subagents === undefined) return
+    const catalogSeed = readMemberCatalog(this.ctx, agent)
+    const subagents = agent === undefined ? undefined : this.ctx.get('subagents')
+    if (agent === undefined || subagents === undefined) {
+      this.discovery?.abort()
+      this.discovery = undefined
+      this.members = catalogSeed
+      this.applyMembers()
+      return
+    }
+    const baseMembers = agent.session.id === this.trackedRootId ? this.members : []
+    const existingIds = new Set(baseMembers.map(member => member.id))
+    this.members = [
+      ...baseMembers,
+      ...catalogSeed.filter(seed => !existingIds.has(seed.id)),
+    ]
     this.discovery?.abort()
     const discovery = new AbortController()
     this.discovery = discovery
+    this.applyMembers()
     void subagents.listDescendants(agent.session.id, discovery.signal).then((entries) => {
       if (discovery.signal.aborted) return
       this.discovery = undefined

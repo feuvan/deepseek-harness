@@ -1,9 +1,9 @@
 /**
  * Terminal UI contribution seam: plugins can add compact strips, slash
- * commands, and one bottom-dock surface without importing the terminal
- * application internals. The terminal remains the owner of layout, input
- * routing, and teardown; a contribution is an effect that unwinds with its
- * plugin.
+ * commands, one bottom-dock surface, and child OSC 7501 status records without
+ * importing the terminal application internals. The terminal remains the owner
+ * of layout, input routing, and teardown; a contribution is an effect that
+ * unwinds with its plugin.
  *
  * @module @deepseek-ai/dsh-tui/contribution
  */
@@ -11,9 +11,19 @@
 import type { Component } from '@earendil-works/pi-tui'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Palette } from './palette.ts'
+import type {
+  ChildProgramStatusHandle,
+  ChildProgramStatusReport,
+} from './program-status.ts'
 
 /** Stable Cordis service name for the terminal contribution seam. */
 export const TERMINAL_UI_SERVICE = 'terminalUi'
+
+/** Child-record OSC 7501 status payload published by a contributed plugin. */
+export type TerminalChildProgramStatus = ChildProgramStatusReport
+
+/** Registration handle for one contributed OSC 7501 child record (`id`). */
+export type TerminalProgramStatusHandle = ChildProgramStatusHandle
 
 /** One slash command a plugin contributes to the composer. */
 export interface TerminalCommand {
@@ -61,6 +71,13 @@ export interface TerminalUi {
    * @returns disposer removing the command.
    */
   registerCommand(command: TerminalCommand): () => void
+  /**
+   * Claim one OSC 7501 child status record (`id`) beneath the root terminal record.
+   * @param id - `/`‑separated record path (`1..8` segments of `[A-Za-z0-9_.+-]{1,32}`, max `128` bytes).
+   * @param initial - optional initial child status emitted immediately.
+   * @returns handle updating the child record and clearing it (`state=clear:id=<id>`) on disposal.
+   */
+  registerProgramStatus(id: string, initial?: TerminalChildProgramStatus): TerminalProgramStatusHandle
   /**
    * Present one component as the bottom dock.
    * @param component - component owning dock input.

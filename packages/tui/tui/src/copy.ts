@@ -560,6 +560,14 @@ const en = {
     focused: 'focused',
     unfocused: 'unfocused',
     focusUnknown: 'unknown',
+    programStatus: 'program status (OSC 7501)',
+    programStatusOff: 'off',
+    programStatusPending: (mode: string): string => `${mode} · pending negotiation`,
+    programStatusUnsupported: 'auto · unsupported (using OSC 9;4)',
+    programStatusAlways: (root: string, children: number): string =>
+      `always · root=${root} · children=${String(children)}`,
+    programStatusSupported: (mode: string, states: string, kinds: string, root: string, children: number): string =>
+      `${mode} · supported (states=${states}; kinds=${kinds}) · root=${root} · children=${String(children)}`,
     viewport: 'viewport',
     wheel: 'wheel events',
     wheelNone: '0 — the terminal owns the wheel in inline mode',
@@ -607,6 +615,7 @@ const en = {
         title: 'Terminal title suffix',
         locale: 'Interface language; auto follows the environment',
         busyEnter: 'Plain Enter while the Agent runs',
+        programStatus: 'Report status via OSC 7501 (auto detects, always forces, off disables)',
         screen: 'Inline keeps history in the terminal scrollback',
       },
     },
@@ -904,10 +913,18 @@ const en = {
   },
   /** Terminal-level program status messages. */
   activity: {
-    /** One-line status while a turn runs. */
+    /** One-line status while a turn runs without a named tool call. */
     working: 'Working…',
-    /** One-line status while a panel waits for the user. */
+    /** One-line status while context compaction runs. */
+    compacting: 'Compacting context…',
+    /** Fallback one-line status while a panel waits for the user. */
     blocked: 'Waiting for your input…',
+    /** Fallback one-line status after a turn completes without visible prose. */
+    done: 'Turn completed',
+    /** One-line status after a turn stops at the output token ceiling. */
+    maxTokens: 'Output token ceiling reached',
+    /** One-line status after a turn ends blocked without an open prompt. */
+    turnBlocked: 'Turn stopped blocked',
   },
   /** Exit path copy. */
   exit: {
@@ -1192,6 +1209,14 @@ export const chinese: Copy = {
     focused: '聚焦',
     unfocused: '未聚焦',
     focusUnknown: '未知',
+    programStatus: '程序状态（OSC 7501）',
+    programStatusOff: 'off',
+    programStatusPending: (mode: string): string => `${mode} · 等待协商`,
+    programStatusUnsupported: 'auto · 不支持（回退 OSC 9;4）',
+    programStatusAlways: (root: string, children: number): string =>
+      `always · root=${root} · children=${String(children)}`,
+    programStatusSupported: (mode: string, states: string, kinds: string, root: string, children: number): string =>
+      `${mode} · 已支持（states=${states}; kinds=${kinds}）· root=${root} · children=${String(children)}`,
     viewport: '视口',
     wheel: '滚轮事件',
     wheelNone: '0——inline 模式下由终端处理滚轮',
@@ -1228,6 +1253,7 @@ export const chinese: Copy = {
         title: '终端标题后缀',
         locale: '界面语言；auto 跟随环境',
         busyEnter: 'Agent 运行时普通 Enter 的行为',
+        programStatus: '通过 OSC 7501 报告程序状态（auto 自动检测，always 强制发送，off 关闭）',
         screen: 'inline 模式把历史保留在终端 scrollback',
       },
     },
@@ -1493,7 +1519,11 @@ export const chinese: Copy = {
   },
   activity: {
     working: '运行中…',
+    compacting: '正在压缩上下文…',
     blocked: '等待你的输入…',
+    done: '轮次已完成',
+    maxTokens: '已达到输出 token 上限',
+    turnBlocked: '轮次因受阻停止',
   },
   exit: {
     requested: '正在关闭终端…',

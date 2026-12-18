@@ -36,9 +36,9 @@ const state = terminal.state()
 expect(terminalStyleViolations(state)).toEqual([])
 ```
 
-`press(data)` 向渲染器挂载的处理器送入一个输入序列；`resize()` 改变尺寸并通知它们；`state({ full: true })` 包含保留的 scrollback，而不只是视口。应用请求的标题、进度标志与程序状态记录在终端上，并包含在投影中。
+`press(data)` 向渲染器挂载的处理器送入一个输入序列；`resize()` 改变尺寸并通知它们；`state({ full: true })` 包含保留的 scrollback，而不只是视口。应用请求的标题、进度标志与 OSC 7501 程序状态记录（同时解析协议转义序列与直接 `setProgramStatus()` 调用）记录在终端上（`programStatus`、`programStatusRecords`、`programStatusHistory`），并包含在投影中。
 
-`PtyProcess.start()` 在 PTY 下运行真实可执行文件、解析其输出，并提供 `waitForText()`、`waitFor()`、`screen()`、`write()`、`resize()`、`settle()`、`exited` 与 `dispose()`。它用于组装级进程验收；`HeadlessTerminal` 用于组件级快照。
+`PtyProcess.start()` 在 PTY 下运行真实可执行文件、解析其输出、默认应答 `OSC 7501 ; ?` 特性探测查询与主设备属性（`CSI c`，可通过 `programStatus` 配置），并提供 `waitForText()`、`waitFor()`、`screen()`、`programStatus()`、`programStatusRecords()`、`programStatusHistory()`、`write()`、`resize()`、`settle()`、`exited` 与 `dispose()`。它用于组装级进程验收；`HeadlessTerminal` 用于组件级快照。
 
 ### 投影状态
 
@@ -59,6 +59,7 @@ expect(terminalStyleViolations(state)).toEqual([])
 | 文件 | 角色 |
 |---|---|
 | [`src/headless-terminal.ts`](src/headless-terminal.ts) | 基于 `@xterm/headless` 的 pi-tui `Terminal` 实现 |
+| [`src/osc-7501.ts`](src/osc-7501.ts) | 接收端 OSC 7501 rev 0.4 解析器与多记录存储 |
 | [`src/project.ts`](src/project.ts) | 语义状态投影、格式化与样式策略检查 |
 | [`src/pty-driver.ts`](src/pty-driver.ts) | 带同一投影与屏幕等待的 PTY 子进程 |
 

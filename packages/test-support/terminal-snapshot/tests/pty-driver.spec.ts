@@ -41,7 +41,7 @@ afterEach(async () => {
  */
 async function startChild(
   args: readonly string[] | undefined,
-  overrides: Partial<Pick<PtyProcessOptions, 'columns' | 'rows' | 'scrollback' | 'env'>> = {},
+  overrides: Partial<Pick<PtyProcessOptions, 'columns' | 'rows' | 'scrollback' | 'env' | 'programStatus'>> = {},
 ): Promise<PtyProcess> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-pty-driver-'))
   roots.push(root)
@@ -128,5 +128,79 @@ describePty('PtyProcess', () => {
     await child.exited
     await expect(child.settle()).resolves.toBeUndefined()
     expect(child.screen().lines.join('\n')).toContain('settled')
+  })
+
+  it('answers OSC 7501 feature detection and records child OSC 7501 reports', async () => {
+    const script = [
+      'process.stdin.setRawMode(true);',
+      "process.stdin.setEncoding('utf8');",
+      "let buf = '';",
+      "process.stdin.on('data', (chunk) => {",
+      '  buf += chunk;',
+      "  if (buf.includes('7501;?')) {",
+      "    const msg = Buffer.from('Done!', 'utf8').toString('base64');",
+      "    process.stdout.write('\\x1b]7501;state=done:app=dsh:msg=' + msg + '\\x1b\\\\ready');",
+      '    process.exit(0);',
+      '  }',
+      '});',
+      "process.stdout.write('\\x1b]7501;?\\x1b\\\\');",
+    ].join(' ')
+    const child = await startChild(['-e', script])
+    await child.waitForText('ready', 5_000)
+    await child.exited
+    await child.settle()
+    expect(child.programStatus()).toEqual({ state: 'done', app: 'dsh', message: 'Done!' })
+    expect(child.programStatusRecords().get('')).toEqual({ state: 'done', app: 'dsh', message: 'Done!' })
+    expect(child.programStatusHistory()).toEqual([{ state: 'done', app: 'dsh', message: 'Done!' }])
+  })
+
+  it('supports custom capability replies, DA1 replies, and disabled OSC 7501 support', async () => {
+    const customScript = [
+      'process.stdin.setRawMode(true);',
+      "process.stdin.setEncoding('utf8');",
+      "let buf = '';",
+      "process.stdin.on('data', (chunk) => {",
+      '  buf += chunk;',
+      "  if (buf.includes('states=idle,working:kinds=permission') && buf.includes('[?62;c')) {",
+      "    process.stdout.write('\\x1b]7501;state=working:id=subagent/w1\\x1b\\\\custom-ok');",
+      '    process.exit(0);',
+      '  }',
+      '});',
+      "process.stdout.write('\\x1b]7501;?\\x1b\\\\\\x1b[1c\\x1b[0c');",
+    ].join(' ')
+    const custom = await startChild(['-e', customScript], {
+      programStatus: { states: ['idle', 'working'], kinds: ['permission'] },
+    })
+    await custom.waitForText('custom-ok', 5_000)
+    await custom.exited
+    await custom.settle()
+    expect(custom.programStatusRecords().get('subagent/w1')).toEqual({
+      state: 'working',
+      id: 'subagent/w1',
+    })
+
+    const bareCustomScript = [
+      'process.stdin.setRawMode(true);',
+      "process.stdin.setEncoding('utf8');",
+      "let buf = '';",
+      "process.stdin.on('data', (chunk) => {",
+      '  buf += chunk;',
+      "  if (buf.includes('7501;?\\x1b\\\\') && buf.includes('[?62;c')) {",
+      "    process.stdout.write('bare-ok');",
+      '    process.exit(0);',
+      '  }',
+      '});',
+      "process.stdout.write('\\x1b]7501;?\\x1b\\\\\\x1b[c');",
+    ].join(' ')
+    const bare = await startChild(['-e', bareCustomScript], { programStatus: {} })
+    await bare.waitForText('bare-ok', 5_000)
+    await bare.exited
+
+    const disabled = await startChild(
+      ['-e', "process.stdout.write('\\x1b]7501;?\\x1b\\\\\\x1b[cdisabled-ok')"],
+      { programStatus: false },
+    )
+    await disabled.waitForText('disabled-ok', 5_000)
+    await disabled.exited
   })
 })

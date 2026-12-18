@@ -73,6 +73,7 @@ const DISPLAY: ConfigDisplayState = {
   title: 'Test Terminal',
   locale: 'auto',
   busyEnter: 'queue',
+  programStatus: 'auto',
   screen: 'inline',
 }
 
@@ -470,6 +471,14 @@ describe('loadConfigRows', () => {
       scope: 'profile',
       readOnly: false,
       cycle: ['queue', 'steer'],
+    })
+    expect(findRow(first.rows, 'display.programStatus')).toMatchObject({
+      label: 'programStatus',
+      value: 'auto',
+      scope: 'profile',
+      readOnly: false,
+      cycle: ['auto', 'always', 'off'],
+      description: copy.config.descriptions.display.programStatus,
     })
     expect(findRow(first.rows, 'display.screen')).toMatchObject({ readOnly: true })
     expect(findRow(first.rows, 'display.previewLines')).toMatchObject({ prompt: true, readOnly: false })

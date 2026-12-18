@@ -380,4 +380,53 @@ describe('OnboardingPanel unknown account code', () => {
     await settle()
     expect(panel.render(80).join('\n')).toContain('unexpected provider failure')
   })
+
+  it('derives blocked-auth vs working OSC 7501 programStatus across every setup step', async () => {
+    let sendUpdate: ((update: { phase: 'starting' } | { phase: 'waiting-browser'; url: string } | { phase: 'exchanging' }) => void) | undefined
+    let releaseAccount: ((value: readonly TuiModelRow[]) => void) | undefined
+    let releaseKey: ((value: readonly TuiModelRow[]) => void) | undefined
+    let releaseModel: (() => void) | undefined
+    const { panel } = fixture({
+      signIn: onUpdate => new Promise<readonly TuiModelRow[]>((resolve) => {
+        sendUpdate = onUpdate
+        onUpdate({ phase: 'starting' })
+        releaseAccount = resolve
+      }),
+      saveApiKey: () => new Promise<readonly TuiModelRow[]>((resolve) => { releaseKey = resolve }),
+      chooseModel: () => new Promise<void>((resolve) => { releaseModel = resolve }),
+    })
+
+    // Choice step -> blocked-auth
+    expect(panel.programStatus()).toEqual({ phase: 'blocked-auth', message: copy.onboarding.title })
+
+    // Account starting / waiting -> blocked-auth; exchanging -> working; settled error -> accountTitle
+    panel.handleInput('\r')
+    await settle()
+    expect(panel.programStatus()).toEqual({ phase: 'blocked-auth', message: copy.onboarding.accountWaiting })
+    sendUpdate?.({ phase: 'waiting-browser', url: 'https://example.com' })
+    expect(panel.programStatus()).toEqual({ phase: 'blocked-auth', message: copy.onboarding.accountWaiting })
+    sendUpdate?.({ phase: 'exchanging' })
+    expect(panel.programStatus()).toEqual({ phase: 'working', message: copy.onboarding.working })
+    releaseAccount?.([])
+    await settle()
+    expect(panel.programStatus()).toEqual({ phase: 'blocked-auth', message: copy.onboarding.accountTitle })
+    panel.handleInput('\u001b')
+
+    // API-key entry -> blocked-auth; saving -> working
+    panel.handleInput('\u001b[B')
+    panel.handleInput('\r')
+    expect(panel.programStatus()).toEqual({ phase: 'blocked-auth', message: copy.onboarding.apiKeyTitle })
+    panel.handleInput('k')
+    panel.handleInput('\r')
+    expect(panel.programStatus()).toEqual({ phase: 'working', message: copy.onboarding.working })
+    releaseKey?.(rows)
+    await settle()
+
+    // Model selection -> blocked-auth; saving -> working
+    expect(panel.programStatus()).toEqual({ phase: 'blocked-auth', message: copy.onboarding.modelTitle })
+    panel.handleInput('\r')
+    expect(panel.programStatus()).toEqual({ phase: 'working', message: copy.onboarding.working })
+    releaseModel?.()
+    await settle()
+  })
 })

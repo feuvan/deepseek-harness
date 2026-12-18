@@ -13,7 +13,19 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import { UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import type {} from '@deepseek-ai/dsh-user-questions'
 import { ApprovalPanel, QuestionPanel } from './components/dialogs.ts'
+import { copy } from './copy.ts'
+import type { Locale } from './locale.ts'
 import type { Palette } from './palette.ts'
+
+/** Metadata describing the currently open modal interaction for OSC 7501 status reporting. */
+export interface ActiveModal {
+  /** Blocked reason category (`permission` for approvals, `question` for user questions). */
+  readonly kind: 'permission' | 'question'
+  /** Single-line human-readable description of what the panel waits for. */
+  readonly message: string
+  /** Optional integer percentage (`0..100`) for multi-step question batches. */
+  readonly progress?: number
+}
 
 /** The bottom dock the interaction panels render into. */
 export interface InteractionDock {
@@ -40,6 +52,8 @@ export interface InteractionDeps {
   readonly agent: () => Agent | undefined
   /** Ask for a frame after a panel mutation. */
   readonly requestRender: () => void
+  /** Optional active UI locale resolver for localized approval reasons. */
+  readonly locale?: () => Locale
   /** Maximum rows available to a dock panel; defaults to 28. */
   readonly maxDockRows?: () => number
   /** Whether `agent`'s Session can switch to the `auto` permission preset on plan approval. */
@@ -57,21 +71,25 @@ export interface InteractionDeps {
 export class ModalHost {
   private tail: Promise<void> = Promise.resolve()
   private cancelActive: (() => void) | undefined
-  /** Receives every modal open/close transition. */
+  private activeDescriptor: ActiveModal | undefined
+  /** Receives every modal open, step-update, and close transition. */
   onChange: ((active: boolean) => void) | undefined
 
   /**
    * Queue one modal operation.
    * @param cancel - closes the panel and settles the operation.
    * @param open - presents the panel and settles when it closes.
+   * @param descriptor - optional OSC 7501 metadata describing the blocked interaction.
    * @returns the operation's settled value.
    */
-  run<T>(cancel: () => void, open: () => Promise<T>): Promise<T> {
+  run<T>(cancel: () => void, open: () => Promise<T>, descriptor?: ActiveModal): Promise<T> {
     const result = this.tail.then(() => new Promise<T>((resolve, reject) => {
       this.cancelActive = cancel
+      this.activeDescriptor = descriptor ?? { kind: 'question', message: copy.activity.blocked }
       this.onChange?.(true)
       open().then(resolve, reject).finally(() => {
         this.cancelActive = undefined
+        this.activeDescriptor = undefined
         this.onChange?.(false)
       })
     }))
@@ -88,6 +106,25 @@ export class ModalHost {
   }
 
   /**
+   * Metadata of the currently open modal, when one owns focus.
+   * @returns the active modal's blocked kind, message, and optional batch progress.
+   */
+  active(): ActiveModal | undefined {
+    return this.activeDescriptor
+  }
+
+  /**
+   * Replace the active modal's status metadata (for example when advancing
+   * through a multi-question batch) and notify {@link onChange}.
+   * @param descriptor - updated modal metadata.
+   */
+  updateActive(descriptor: ActiveModal): void {
+    if (this.cancelActive === undefined) return
+    this.activeDescriptor = descriptor
+    this.onChange?.(true)
+  }
+
+  /**
    * Cancel the active modal, if any.
    * @returns whether a modal was cancelled.
    */
@@ -96,6 +133,25 @@ export class ModalHost {
     if (cancel === undefined) return false
     cancel()
     return true
+  }
+}
+
+function describeQuestionModal(request: AskUserQuestionRequest, index: number): ActiveModal {
+  const total = request.questions.length
+  const item = request.questions[index]
+  let message = copy.prompt.question
+  if (item?.intent?.kind === 'plan-review') {
+    message = copy.prompt.planReview
+  } else if (item !== undefined && item.question.trim() !== '') {
+    message = item.question
+  }
+  if (total <= 1) {
+    return { kind: 'question', message }
+  }
+  return {
+    kind: 'question',
+    message,
+    progress: Math.round((index / total) * 100),
   }
 }
 
@@ -149,6 +205,7 @@ export function registerQuestionAnswerer(
             ? {}
             : { openInEditor: (markdown: string) => openPlanInEditor(markdown, claim.signal) }),
           requestRender: deps.requestRender,
+          onStepChange: (nextIndex) => { modal.updateActive(describeQuestionModal(request, nextIndex)) },
         },
       )
       deps.dock.present(panel)
@@ -171,7 +228,7 @@ export function registerQuestionAnswerer(
           }
         })()
       }
-    }))
+    }), describeQuestionModal(request, 0))
   })
 }
 
@@ -192,9 +249,16 @@ export function registerApprovalAnswerer(
     if (request.agent.session.id !== targetId) return next()
     /* v8 ignore next -- the queue stores this closure before the panel assigns the real cancel */
     let cancel = (): void => {}
+    const activeLocale = deps.locale?.() ?? 'en'
+    const localizedReason = (activeLocale === 'zh' ? request.displayReason?.zh : undefined)
+      ?? request.displayReason?.en
+      ?? request.reason
+    const trimmedReason = localizedReason?.trim() ?? ''
+    const statusMessage = trimmedReason === ''
+      ? request.toolName
+      : `${request.toolName}: ${trimmedReason}`
     return modal.run(() => { cancel() }, () => new Promise<ApprovalOutcome>((resolve) => {
       const state = { settled: false }
-      const reason = request.displayReason?.en ?? request.reason
       const finish = (outcome: ApprovalOutcome): void => {
         if (state.settled) return
         state.settled = true
@@ -203,10 +267,10 @@ export function registerApprovalAnswerer(
         resolve(outcome)
       }
       const onAbort = (): void => { finish('cancelled') }
-      const panel = new ApprovalPanel(request.toolName, reason, deps.palette, finish)
+      const panel = new ApprovalPanel(request.toolName, localizedReason, deps.palette, finish)
       deps.dock.present(panel)
       cancel = () => { finish('cancelled') }
       request.signal?.addEventListener('abort', onAbort, { once: true })
-    }))
+    }), { kind: 'permission', message: statusMessage })
   })
 }

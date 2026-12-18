@@ -9,6 +9,11 @@
 import type { ProgramStatus, Terminal } from '@earendil-works/pi-tui'
 import type { Terminal as Emulator } from '@xterm/headless'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
+import {
+  Osc7501RecordStore,
+  type ParsedOsc7501Event,
+  type StoredOsc7501Record,
+} from './osc-7501.ts'
 import { projectTerminalState, type TerminalState } from './project.ts'
 
 const requireHeadless = createLazyRequire<typeof import('@xterm/headless')>('@xterm/headless', import.meta.url)
@@ -27,12 +32,13 @@ export interface HeadlessTerminalOptions {
 export class HeadlessTerminal implements Terminal {
   private readonly emulator: Emulator
   private readonly inputListeners = new Set<(data: string) => void>()
+  private readonly osc7501 = new Osc7501RecordStore()
   private resizeListener: (() => void) | undefined
   private pending: Promise<void> = Promise.resolve()
   private writeCount = 0
   private titleValue = ''
   private progressValue = false
-  private programStatusValue: ProgramStatus | undefined
+  private directProgramStatus: ProgramStatus | StoredOsc7501Record | undefined
 
   /**
    * @param options - initial geometry and scrollback.
@@ -62,9 +68,19 @@ export class HeadlessTerminal implements Terminal {
     return this.progressValue
   }
 
-  /** The program status last reported by the application. */
-  get programStatus(): ProgramStatus | undefined {
-    return this.programStatusValue
+  /** The root program status last reported by the application (via wire OSC 7501 or {@link setProgramStatus}). */
+  get programStatus(): StoredOsc7501Record | ProgramStatus | undefined {
+    return this.osc7501.get('') ?? this.directProgramStatus
+  }
+
+  /** Every active OSC 7501 record (`''` for root, path for child records) with inherited `app` resolved. */
+  get programStatusRecords(): ReadonlyMap<string, StoredOsc7501Record> {
+    return this.osc7501.records()
+  }
+
+  /** Ordered history of all accepted wire OSC 7501 reports received by this terminal. */
+  get programStatusHistory(): readonly ParsedOsc7501Event[] {
+    return this.osc7501.history()
   }
 
   /**
@@ -107,6 +123,10 @@ export class HeadlessTerminal implements Terminal {
    */
   write(data: string): void {
     this.writeCount += 1
+    const parsed = this.osc7501.consumeChunk(data)
+    if (parsed.some(entry => entry.type === 'report')) {
+      this.directProgramStatus = undefined
+    }
     this.pending = this.pending.then(() => new Promise<void>((resolve) => {
       this.emulator.write(data, () => { resolve() })
     }))
@@ -178,11 +198,12 @@ export class HeadlessTerminal implements Terminal {
   }
 
   /**
-   * Record the program status.
+   * Record the program status directly.
    * @param status - reported status.
    */
   setProgramStatus(status: ProgramStatus): void {
-    this.programStatusValue = status
+    this.osc7501.reset()
+    this.directProgramStatus = status
   }
 
   /**
@@ -209,11 +230,12 @@ export class HeadlessTerminal implements Terminal {
    * @returns the projected terminal state.
    */
   state(options?: { full?: boolean }): TerminalState {
+    const current = this.programStatus
     return {
       ...projectTerminalState(this.emulator, options),
       title: this.titleValue,
       progress: this.progressValue,
-      ...(this.programStatusValue === undefined ? {} : { programStatus: this.programStatusValue.state }),
+      ...(current === undefined ? {} : { programStatus: current.state }),
     }
   }
 

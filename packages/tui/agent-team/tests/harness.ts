@@ -14,11 +14,15 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import { Session as ConcreteSession } from '@deepseek-ai/dsh-session-store'
 import type { Agent, AgentStatus, Inbox } from '@deepseek-ai/dsh-agent'
 import type { TeamProjection as AgentTeamProjection } from '@deepseek-ai/dsh-agent-team'
-import type { SubagentCatalogEntry, SubagentDescendantListEntry } from '@deepseek-ai/dsh-subagent'
+import type {
+  SubagentCatalogEntry,
+  SubagentDescendantListEntry,
+  SubagentTimingProjection,
+} from '@deepseek-ai/dsh-subagent'
 import type { Component } from '@earendil-works/pi-tui'
 import { setCopyLocale } from '../src/copy.ts'
 import type { TeamProjection, TeamTaskRow } from '../src/team.ts'
-import type { DockComponent, Palette, TeamCommand, TerminalUiLike } from '../src/types.ts'
+import type { ChildProgramStatus, DockComponent, Palette, TeamCommand, TerminalUiLike } from '../src/types.ts'
 
 /** One palette double that records which styling method was used. */
 export interface PaletteDouble {
@@ -56,6 +60,7 @@ export interface DockPresentation {
 export interface FakeUi extends TerminalUiLike {
   readonly strips: Component[]
   readonly commands: Map<string, TeamCommand>
+  readonly programStatuses: Map<string, ChildProgramStatus>
   readonly editors: string[]
   readonly notices: string[]
   readonly docks: DockPresentation[]
@@ -76,6 +81,7 @@ export function fakeUi(options: {
 } = {}): FakeUi {
   const strips: Component[] = []
   const commands = new Map<string, TeamCommand>()
+  const programStatuses = new Map<string, ChildProgramStatus>()
   const editors: string[] = []
   const notices: string[] = []
   const docks: DockPresentation[] = []
@@ -97,6 +103,14 @@ export function fakeUi(options: {
       commands.set(command.name, command)
       return () => { commands.delete(command.name) }
     },
+    registerProgramStatus(id, initial) {
+      if (initial !== undefined) programStatuses.set(id, initial)
+      return {
+        id,
+        update(next) { programStatuses.set(id, next) },
+        dispose() { programStatuses.delete(id) },
+      }
+    },
     openDock(component, close) {
       docks.push({ component, close })
     },
@@ -108,6 +122,7 @@ export function fakeUi(options: {
     notice(text) { notices.push(text) },
     strips,
     commands,
+    programStatuses,
     editors,
     notices,
     docks,
@@ -159,6 +174,8 @@ export interface TeamServices {
   readonly observed: ObservedSession[]
   /** Live Agent statuses keyed by Session identity. */
   readonly agentStatuses: Map<string, string>
+  /** Live child `subagentTiming` projections keyed by child Session identity. */
+  readonly childTimings: Map<string, SubagentTimingProjection>
 }
 
 /** One controller harness. */
@@ -272,9 +289,20 @@ export function controllerHarness(options: ControllerOptions = {}): ControllerHa
     emit(sessionToken, key) { for (const listener of [...listeners]) listener(sessionToken, key) },
     listenerCount: () => listeners.size,
   }
+  const childTimings = new Map<string, SubagentTimingProjection>()
+  ctx.provide('sessions', {
+    get: (id: SessionId) => {
+      if (String(id) === String(session.id)) return session
+      return childTimings.has(String(id)) ? ({ id } as Session) : undefined
+    },
+  } as never)
   if (options.withoutProjections !== true) {
     ctx.provide('sessionProjections', {
-      getProjections: (target: Session) => String(target.id) === String(session.id) ? { values } : { values: {} },
+      getProjections: (target: Session) => {
+        if (String(target.id) === String(session.id)) return { values }
+        const subagentTiming = childTimings.get(String(target.id))
+        return { values: subagentTiming === undefined ? {} : { subagentTiming } }
+      },
       onChanged: (listener: (session: unknown, key: string) => void) => {
         listeners.add(listener)
         return () => { listeners.delete(listener) }
@@ -323,7 +351,7 @@ export function controllerHarness(options: ControllerOptions = {}): ControllerHa
     ctx,
     ui,
     agent,
-    services: { projections, subagents, observed, agentStatuses },
+    services: { projections, subagents, observed, agentStatuses, childTimings },
   }
 }
 

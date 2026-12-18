@@ -786,4 +786,64 @@ describe('Transcript clear, cards, reasoning, and notices', () => {
     expect(text).toContain('step alpha')
     expect(text).toContain('step beta')
   })
+
+  it('derives active compaction, parallel tool labels, and first-line assistant summaries for OSC 7501', () => {
+    const { transcript } = transcriptHarness({
+      findTool: (name) => {
+        if (name === 'term_desc') {
+          return testTool(name, {
+            presentCall: () => ({ card: 'terminal', title: 'pnpm test', description: 'Run suite' }),
+          })
+        }
+        if (name === 'term_cmd') {
+          return testTool(name, {
+            presentCall: () => ({ card: 'terminal', title: 'pnpm lint' }),
+          })
+        }
+        if (name === 'term_blank') {
+          return testTool(name, {
+            presentCall: () => ({ card: 'terminal', title: '   ' }),
+          })
+        }
+        if (name === 'gen_named') {
+          return testTool(name, {
+            presentCall: () => ({ card: 'generic', title: 'Read config' }),
+          })
+        }
+        if (name === 'gen_blank') {
+          return testTool(name, {
+            presentCall: () => ({ card: 'generic', title: '   ' }),
+          })
+        }
+        return undefined
+      },
+    })
+
+    expect(transcript.activeActivityMessage()).toBeUndefined()
+    expect(transcript.lastAssistantSummary()).toBeUndefined()
+
+    transcript.append({ type: 'compaction/start', seq: 0 as never, time: 0, data: {} } as never)
+    expect(transcript.activeActivityMessage()).toBe(copy.activity.compacting)
+    transcript.append({ type: 'compaction/end', seq: 1 as never, time: 1, data: {} } as never)
+    expect(transcript.activeActivityMessage()).toBeUndefined()
+
+    transcript.append(toolCall(2, 1, 1, 'c0', 'term_desc', '{}'))
+    expect(transcript.activeActivityMessage()).toBe('Run suite')
+    transcript.append(toolCall(3, 1, 1, 'c1', 'term_cmd', '{}'))
+    expect(transcript.activeActivityMessage()).toBe('$ pnpm lint (+1)')
+    transcript.append(toolCall(4, 1, 1, 'c2', 'term_blank', '{}'))
+    expect(transcript.activeActivityMessage()).toBe('term_blank (+2)')
+    transcript.append(toolCall(5, 1, 1, 'c3', 'gen_named', '{}'))
+    expect(transcript.activeActivityMessage()).toBe('Read config (+3)')
+    transcript.append(toolCall(6, 1, 1, 'c4', 'gen_blank', '{}'))
+    expect(transcript.activeActivityMessage()).toBe('gen_blank (+4)')
+    transcript.append(toolCall(7, 1, 1, 'c5', 'unregistered_tool', '{}'))
+    expect(transcript.activeActivityMessage()).toBe('unregistered_tool (+5)')
+
+    // Settled assistant messages with only whitespace in lines after a blank prefix return undefined or first non-empty line.
+    Reflect.set(transcript, 'lastTurnAssistantText', '  \n\t ')
+    expect(transcript.lastAssistantSummary()).toBeUndefined()
+    transcript.append(assistantMessage(8, 1, 2, [{ type: 'text', text: '\n  Summary line  \nMore detail' }]))
+    expect(transcript.lastAssistantSummary()).toBe('Summary line')
+  })
 })

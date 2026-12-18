@@ -53,6 +53,8 @@ export interface QuestionPanelOptions {
   readonly openInEditor?: (markdown: string) => Promise<void>
   /** Ask the host renderer to repaint after asynchronous `$EDITOR` completion or failure. */
   readonly requestRender?: () => void
+  /** Invoked with the zero-based question index when a multi-question batch advances. */
+  readonly onStepChange?: (index: number) => void
 }
 
 /** One synthesized action row of a plan-review panel. */
@@ -532,6 +534,7 @@ export class QuestionPanel implements Component {
       this.cursor = 0
       this.detailOffset = 0
       this.error = undefined
+      this.options.onStepChange?.(this.index)
       return
     }
     this.onAnswer({

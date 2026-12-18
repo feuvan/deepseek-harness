@@ -24,6 +24,7 @@ describe('resolveConfig', () => {
       title: 'Test',
       locale: 'auto',
       busyEnter: 'queue',
+      programStatus: 'auto',
       screen: 'inline',
     })
     expect(Object.isFrozen(resolved)).toBe(true)
@@ -53,6 +54,7 @@ describe('resolveConfig', () => {
     expect(parsed.windowBlocks.get()).toBe(200)
     expect(parsed.title.get()).toBe('DeepSeek Harness')
     expect(parsed.busyEnter.get()).toBe('queue')
+    expect(parsed.programStatus.get()).toBe('auto')
     expect(parsed.screen).toBe('inline')
     expect(resolveConfig(parsed)).toMatchObject({
       sessionId: 'session-test',
@@ -63,6 +65,7 @@ describe('resolveConfig', () => {
       title: 'DeepSeek Harness',
       locale: 'auto',
       busyEnter: 'queue',
+      programStatus: 'auto',
       screen: 'inline',
     })
   })

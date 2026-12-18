@@ -159,18 +159,36 @@ describe('dsh --profile tui under a PTY', () => {
     await waitForText(child, 'Synthetic assistant reply.')
     await waitForText(child, 'Tool / tui-acceptance')
     await waitForText(child, 'Proceed?')
+    expect(child.programStatus()).toEqual({
+      state: 'blocked',
+      app: 'dsh',
+      kind: 'question',
+      message: 'Proceed?',
+    })
     // Down moves from "Yes" to "No", Enter submits the single-select question.
     child.write('\u001b[B')
     child.write('\r')
     await waitForText(child, 'Approval required')
+    expect(child.programStatus()).toEqual({
+      state: 'blocked',
+      app: 'dsh',
+      kind: 'permission',
+      message: 'tui-acceptance: The synthetic acceptance turn asks for one approval.',
+    })
     child.write('a')
     const marker = await waitForMarker(markerPath, HANDSHAKE_TIMEOUT_MS)
     expect(marker.question).toEqual({ answers: [{ id: 'q1', selected: ['No'] }] })
     expect(marker.approval).toBe('allowed-once')
     await waitForText(child, 'Closing acceptance reply.')
-    // Activate `!` Bash mode, cancel with Esc, then execute a real `!` command.
+    expect(child.programStatus()).toEqual({
+      state: 'done',
+      app: 'dsh',
+      message: 'Closing acceptance reply.',
+    })
+    // Activate `!` Bash mode (acknowledging `done` -> `idle`), cancel with Esc, then execute a real `!` command.
     child.write('!')
     await waitForText(child, '!>')
+    expect(child.programStatus()).toEqual({ state: 'idle', app: 'dsh' })
     child.write('\u001b')
     await waitForText(child, 'dsh>')
     child.write('!')
@@ -183,8 +201,12 @@ describe('dsh --profile tui under a PTY', () => {
     child.write('\r')
     const exit = await withDeadline(child.exited, HANDSHAKE_TIMEOUT_MS, 'dsh tui /exit')
     expect(exit.code).toBe(0)
-    // The renderer leaves the alternate screen before the process exits and prints the resume command.
+    // The renderer leaves the alternate screen before the process exits, clears OSC 7501 records, and prints the resume command.
     await child.settle()
+    expect(child.programStatus()).toBeUndefined()
+    expect(child.programStatusRecords().size).toBe(0)
+    expect(child.programStatusHistory().map(event => event.state)).toContain('working')
+    expect(child.programStatusHistory().at(-1)).toEqual({ state: 'clear' })
     expect(child.screen().buffer).toBe('normal')
     const finalScreen = child.screen().lines.join('\n')
     expect(finalScreen).toContain('Resume this session with:')

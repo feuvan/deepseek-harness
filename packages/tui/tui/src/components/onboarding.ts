@@ -93,6 +93,29 @@ export class OnboardingPanel implements Component {
     this.input.onSubmit = () => { void this.submitApiKey() }
   }
 
+  /**
+   * Derive the current OSC 7501 authentication/work status for this setup flow.
+   * @returns `'working'` while verifying an API key or loading models, otherwise `'blocked-auth'`.
+   */
+  programStatus(): { readonly phase: 'blocked-auth' | 'working'; readonly message: string } {
+    if (this.mode === 'account') {
+      if (this.busy && (this.accountPhase === 'starting' || this.accountPhase === 'waiting-browser')) {
+        return { phase: 'blocked-auth', message: copy.onboarding.accountWaiting }
+      }
+      if (this.busy) return { phase: 'working', message: copy.onboarding.working }
+      return { phase: 'blocked-auth', message: copy.onboarding.accountTitle }
+    }
+    if (this.mode === 'api-key') {
+      if (this.busy) return { phase: 'working', message: copy.onboarding.working }
+      return { phase: 'blocked-auth', message: copy.onboarding.apiKeyTitle }
+    }
+    if (this.mode === 'model') {
+      if (this.busy) return { phase: 'working', message: copy.onboarding.working }
+      return { phase: 'blocked-auth', message: copy.onboarding.modelTitle }
+    }
+    return { phase: 'blocked-auth', message: copy.onboarding.title }
+  }
+
   /** @returns the welcome choices, filtered to what this build can offer. */
   private choices(): readonly OnboardingChoice[] {
     return [

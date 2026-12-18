@@ -31,6 +31,27 @@ export interface DockComponent extends Component {
   handleInput(data: string): boolean | void
 }
 
+/** Child-record OSC 7501 status payload published for a subagent. */
+export type ChildProgramStatus =
+  | { readonly state: 'idle'; readonly title?: string; readonly message?: string }
+  | { readonly state: 'working'; readonly title?: string; readonly message?: string; readonly progress?: number }
+  | {
+    readonly state: 'blocked'
+    readonly kind?: 'permission' | 'question' | 'auth'
+    readonly title?: string
+    readonly message?: string
+    readonly progress?: number
+  }
+  | { readonly state: 'done'; readonly title?: string; readonly message?: string }
+  | { readonly state: 'error'; readonly title?: string; readonly message?: string }
+
+/** Handle owning one OSC 7501 child status record (`id`). */
+export interface ProgramStatusHandle {
+  readonly id: string
+  update(status: ChildProgramStatus): void
+  dispose(): void
+}
+
 /** The `ctx.terminalUi` surface this package consumes. */
 export interface TerminalUiLike {
   readonly palette: Palette
@@ -39,6 +60,7 @@ export interface TerminalUiLike {
   requestRender(): void
   registerStrip(component: Component): () => void
   registerCommand(command: TeamCommand): () => void
+  registerProgramStatus?(id: string, initial?: ChildProgramStatus): ProgramStatusHandle
   openDock(component: DockComponent, close: () => void): void
   closeDock(): void
   setEditorText(text: string): void

@@ -129,6 +129,7 @@ function terminalConfig(): Config {
     title: 'Test Terminal',
     locale: 'auto',
     busyEnter: 'queue',
+    programStatus: 'auto',
     screen: 'inline',
   }
 }
@@ -199,6 +200,7 @@ describe('apply', () => {
         title: 'Test Terminal',
         locale: 'auto',
         busyEnter: 'queue',
+        programStatus: 'auto',
         screen: 'inline',
       })
     }).toThrow('sessionId must not be blank')
@@ -250,7 +252,7 @@ describe('apply', () => {
     expect(plugin.ctx.get('terminalUi')).toBe(seam)
     expect(Object.keys(seam ?? {}).sort()).toEqual([
       'agent', 'closeDock', 'locale', 'notice', 'openDock', 'palette', 'registerCommand',
-      'registerStrip', 'requestRender', 'setEditorText',
+      'registerProgramStatus', 'registerStrip', 'requestRender', 'setEditorText',
     ])
     expect(seam?.locale).toBe('en')
     expect(typeof seam?.palette.dim).toBe('function')
@@ -260,8 +262,11 @@ describe('apply', () => {
     const component = { render: () => ['seam strip'], invalidate: () => {} }
     const disposeStrip = seam?.registerStrip(component)
     const disposeCommand = seam?.registerCommand({ name: 'seam', description: 'Seam command', run: () => {} })
+    const statusHandle = seam?.registerProgramStatus('subagent/seam', { state: 'working', title: 'seam' })
     expect(typeof disposeStrip).toBe('function')
     expect(typeof disposeCommand).toBe('function')
+    expect(statusHandle?.id).toBe('subagent/seam')
+    statusHandle?.dispose()
     seam?.openDock({ ...component, handleInput: () => {} }, () => {})
     seam?.closeDock()
     seam?.setEditorText('seam text')

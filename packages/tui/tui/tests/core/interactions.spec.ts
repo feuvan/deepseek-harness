@@ -8,6 +8,7 @@ import {
 } from '@deepseek-ai/dsh-user-questions'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
+import { copy } from '../../src/copy.ts'
 import {
   ModalHost, registerApprovalAnswerer, registerQuestionAnswerer, type InteractionDeps, type InteractionDock,
 } from '../../src/interactions.ts'
@@ -633,5 +634,54 @@ describe('ModalHost change notifications', () => {
     await Promise.all([first, second])
 
     expect(states).toEqual([true, false, true, false])
+  })
+
+  it('ignores updateActive while idle, updates multi-step question progress, and supports getter sessionIds', async () => {
+    const modal = new ModalHost()
+    modal.updateActive({ kind: 'question', message: 'ignored' })
+    expect(modal.active()).toBeUndefined()
+
+    const presenter = dockDouble()
+    const session = detachedSession(SessionId('session-getter'))
+    const agent = agentDouble({ session })
+    const ctx = freshContext({ userQuestions: userQuestionsDouble(emptyWait) })
+    const deps: InteractionDeps = {
+      ctx,
+      dock: presenter.dock,
+      palette: createPalette(false),
+      markdown: plainMarkdownTheme(),
+      agent: () => agent.agent,
+      requestRender: vi.fn(),
+    }
+    const disposeQ = registerQuestionAnswerer(deps, () => session.id, modal)
+    const disposeA = registerApprovalAnswerer(deps, () => session.id, modal)
+
+    const answer = ask(deps, {
+      agent: agent.agent,
+      questions: [
+        { id: 'blank', question: '   ', options: [{ label: 'Ok' }] },
+        { id: 'second', question: 'Next?', options: [{ label: 'Go' }] },
+      ],
+    })
+    const panel = await openedPanel(presenter.presented)
+    expect(modal.active()).toEqual({ kind: 'question', message: copy.prompt.question, progress: 0 })
+    press(panel, '1')
+    expect(modal.active()).toEqual({ kind: 'question', message: 'Next?', progress: 50 })
+    press(panel, '1')
+    await expect(answer).resolves.toEqual({
+      answers: [
+        { id: 'blank', selected: ['Ok'] },
+        { id: 'second', selected: ['Go'] },
+      ],
+    })
+
+    const approval = decide(deps, { agent: agent.agent, toolName: 'bash' })
+    await vi.waitFor(() => { expect(presenter.presented).toHaveLength(2) })
+    const approvalPanel = await openedPanel(presenter.presented)
+    expect(modal.active()).toEqual({ kind: 'permission', message: 'bash' })
+    press(approvalPanel, 'a')
+    await expect(approval).resolves.toBe('allowed-once')
+    disposeQ()
+    disposeA()
   })
 })

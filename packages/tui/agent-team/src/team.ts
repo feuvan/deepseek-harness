@@ -14,9 +14,13 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { TeamProjection as AgentTeamProjection, TeamTaskView } from '@deepseek-ai/dsh-agent-team'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-projection'
-import type { SubagentCatalogEntry, SubagentDescendantListEntry } from '@deepseek-ai/dsh-subagent'
+import type {
+  SubagentCatalogEntry,
+  SubagentDescendantListEntry,
+  SubagentTimingProjection,
+} from '@deepseek-ai/dsh-subagent'
 
 /**
  * Read-only subset of the Agent Teams client projection. The Team package
@@ -184,6 +188,62 @@ export function teamVisible(team: TeamProjection | undefined, members: readonly 
  */
 export function memberRunning(ctx: Context, id: string): boolean {
   return ctx.get('agents')?.get(SessionId(id))?.status === 'running'
+}
+
+/** Structural view of `ctx.sessions` when a live Session store is composed. */
+interface LiveSessionLookup {
+  get(id: SessionId): Session | undefined
+}
+
+/**
+ * Read the `subagentTiming` projection for one live child Session when available.
+ * @param ctx - host context carrying `sessions` and `sessionProjections`.
+ * @param id - child Session identity.
+ * @returns timing facts, or `undefined` when the child Session or projection is unavailable.
+ */
+export function readMemberTiming(ctx: Context, id: string): SubagentTimingProjection | undefined {
+  const sessions = (ctx as Context & { get(name: 'sessions'): LiveSessionLookup | undefined }).get('sessions')
+  const session = sessions?.get(SessionId(id))
+  if (session === undefined) return undefined
+  return ctx.get('sessionProjections')?.getProjections(session).values.subagentTiming
+}
+
+function sanitizeSubagentSegment(raw: string, maxChars: number): string {
+  const cleaned = raw
+    .replace(/[^A-Za-z0-9_.+-]+/gu, '-')
+    .replace(/-+/gu, '-')
+    .replace(/^-+|-+$/gu, '')
+    .slice(0, maxChars)
+    .replace(/-+$/gu, '')
+  return cleaned === '' ? 'worker' : cleaned
+}
+
+/**
+ * Derive a unique, grammar-valid OSC 7501 child record `id` (`subagent/...`,
+ * at most `8` `/`‑separated segments of `[A-Za-z0-9_.+-]{1,32}` and `128` bytes)
+ * for one discovered subagent row.
+ * @param member - subagent member row.
+ * @param usedIds - record ids already claimed by active siblings.
+ * @returns unique OSC 7501 record path beneath `subagent/`.
+ */
+export function subagentRecordId(member: TeamMemberRow, usedIds: ReadonlySet<string>): string {
+  const rawParts = member.name.split('/').filter(part => part.trim() !== '').slice(0, 7)
+  const sourceParts = rawParts.length > 0 ? rawParts : [member.id]
+  // Reserve 8 bytes for "subagent", slashes, and an optional collision suffix ("-999") within 128 bytes.
+  const perSegmentBudget = Math.min(32, Math.max(8, Math.floor(110 / sourceParts.length)))
+  const segments = sourceParts.map(part => sanitizeSubagentSegment(part, perSegmentBudget))
+  const base = `subagent/${segments.join('/')}`
+  if (!usedIds.has(base)) return base
+  for (let suffix = 2; suffix < 10_000; suffix += 1) {
+    const tag = `-${String(suffix)}`
+    /* v8 ignore next -- segments always has at least one element */
+    const last = segments[segments.length - 1] ?? 'worker'
+    const trimmedLast = last.slice(0, Math.max(1, perSegmentBudget - tag.length)).replace(/-+$/gu, '')
+    const candidate = `subagent/${[...segments.slice(0, -1), `${trimmedLast}${tag}`].join('/')}`
+    if (!usedIds.has(candidate)) return candidate
+  }
+  /* v8 ignore next -- bounded by the active subagent tree size */
+  return `subagent/${sanitizeSubagentSegment(member.id, 32)}`
 }
 
 /**

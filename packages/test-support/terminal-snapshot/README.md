@@ -36,9 +36,9 @@ const state = terminal.state()
 expect(terminalStyleViolations(state)).toEqual([])
 ```
 
-`press(data)` feeds one input sequence to the handlers the renderer attached; `resize()` changes geometry and notifies them; `state({ full: true })` includes retained scrollback instead of only the viewport. The application-requested title, progress flag, and program status are recorded on the terminal and included in the projection.
+`press(data)` feeds one input sequence to the handlers the renderer attached; `resize()` changes geometry and notifies them; `state({ full: true })` includes retained scrollback instead of only the viewport. The application-requested title, progress flag, and OSC 7501 program-status records (parsed from wire escape sequences as well as direct `setProgramStatus()` calls) are recorded on the terminal (`programStatus`, `programStatusRecords`, `programStatusHistory`) and included in the projection.
 
-`PtyProcess.start()` runs a real executable under a PTY, parses its output, and offers `waitForText()`, `waitFor()`, `screen()`, `write()`, `resize()`, `settle()`, `exited`, and `dispose()`. Use it for assembled process acceptance; use `HeadlessTerminal` for component-level snapshots.
+`PtyProcess.start()` runs a real executable under a PTY, parses its output, answers `OSC 7501 ; ?` feature-detection queries and primary Device Attributes (`CSI c`) by default (configurable via `programStatus`), and offers `waitForText()`, `waitFor()`, `screen()`, `programStatus()`, `programStatusRecords()`, `programStatusHistory()`, `write()`, `resize()`, `settle()`, `exited`, and `dispose()`. Use it for assembled process acceptance; use `HeadlessTerminal` for component-level snapshots.
 
 ### Projected state
 
@@ -59,6 +59,7 @@ expect(terminalStyleViolations(state)).toEqual([])
 | File | Role |
 |---|---|
 | [`src/headless-terminal.ts`](src/headless-terminal.ts) | pi-tui `Terminal` implementation over `@xterm/headless` |
+| [`src/osc-7501.ts`](src/osc-7501.ts) | Receiver-side OSC 7501 rev 0.4 parser and multi-record store |
 | [`src/project.ts`](src/project.ts) | Semantic state projection, formatting, and style-policy checks |
 | [`src/pty-driver.ts`](src/pty-driver.ts) | PTY child process with the same projection and screen waits |
 

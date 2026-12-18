@@ -19,7 +19,14 @@ import { assertInteractiveTerminal } from './terminal.ts'
 import { TuiError } from './error.ts'
 
 export { Config } from './config.ts'
-export type { TerminalCommand, TerminalDockComponent, TerminalUi } from './contribution.ts'
+export type {
+  TerminalChildProgramStatus,
+  TerminalCommand,
+  TerminalDockComponent,
+  TerminalProgramStatusHandle,
+  TerminalUi,
+} from './contribution.ts'
+export type { ProgramStatusMode } from './program-status.ts'
 export type { SessionHandoff } from './handoff.ts'
 export type { SessionNew, SessionNewRequest } from './new-session.ts'
 export type { SessionRewind, SessionRewindRequest } from './rewind.ts'
@@ -66,6 +73,7 @@ export function apply(ctx: Context, config: Config): void {
     requestRender: () => { app.requestRender() },
     registerStrip: component => app.registerStrip(component),
     registerCommand: command => app.registerCommand(command),
+    registerProgramStatus: (id, initial) => app.registerProgramStatus(id, initial),
     openDock: (component, close) => { app.openDock(component, close) },
     closeDock: () => { app.closeDock() },
     setEditorText: (text) => { app.setEditorText(text) },
