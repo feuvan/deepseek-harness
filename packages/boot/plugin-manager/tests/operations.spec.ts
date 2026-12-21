@@ -194,6 +194,38 @@ it.each(['service', 'cli'] as const)('reports unsupported activation through %s 
   expect(readProfileManifest('test', dir).dsh?.profile?.bundles).toEqual([])
 })
 
+it('recreates node_modules and retries once when pnpm reports an unexpected store', async () => {
+  const { dir, context } = fixture()
+  const manifestBefore = readFileSync(join(dir, 'package.json'), 'utf8')
+  const modules = join(dir, 'node_modules')
+  mkdirSync(modules, { recursive: true })
+  writeFileSync(join(modules, 'marker'), 'legacy')
+  let runs = 0
+  command.run.mockImplementation((...call: unknown[]) => {
+    const argv = call[1] as readonly string[]
+    if (argv.includes('view')) return result(0, '{}')
+    runs += 1
+    if (runs === 1) {
+      return result(1, 'ERR_PNPM_UNEXPECTED_STORE Unexpected store location', () => {
+        writeFileSync(join(dir, 'package.json'), '{"changed":true}\n')
+        writeFileSync(join(dir, 'pnpm-lock.yaml'), 'changed\n')
+      })
+    }
+    expect(existsSync(modules)).toBe(false)
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(manifestBefore)
+    expect(existsSync(join(dir, 'pnpm-lock.yaml'))).toBe(false)
+    return result(0, 'installed')
+  })
+  const output: string[] = []
+  const loaded = await runProfilePnpm(context, ['add', 'dsh-x'], {
+    execution: 'service', outputBytes: 4096, activateNewBundles: false,
+    onOutput: text => output.push(text),
+  })
+  expect(loaded.exitCode).toBe(0)
+  expect(runs).toBe(2)
+  expect(output.join('')).toContain('recreating the profile node_modules')
+})
+
 it('preserves malformed platform metadata errors without selecting the installed bundle', async () => {
   const { dir, context, pnpm } = fixture()
   pnpm.mutate = (target) => {
@@ -717,12 +749,17 @@ it.each([runPluginCommand, runProfilePnpm])('installs into the supplied applicat
   expect(readProfileManifest('test', namedDir).dsh?.profile?.bundles).toEqual([])
 })
 
-it('retains partial package-manager changes after a failed install without activating them', async () => {
+it('restores the manifest and lockfile after a failed install without activating it', async () => {
   const { dir, context, pnpm } = fixture()
-  pnpm.mutate = (target) => { install(target, 'partial') }
+  const manifestBefore = readFileSync(join(dir, 'package.json'), 'utf8')
+  pnpm.mutate = (target) => {
+    install(target, 'partial')
+    writeFileSync(join(target, 'pnpm-lock.yaml'), 'partial lockfile\n')
+  }
   pnpm.exitCode = 1
   expect(await runProfilePnpm(context, ['add', 'partial'], { execution: 'service', outputBytes: 100 })).toMatchObject({ exitCode: 1 })
-  expect(readProfileManifest('test', dir).dependencies).toEqual({ partial: '1' })
+  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(manifestBefore)
+  expect(existsSync(join(dir, 'pnpm-lock.yaml'))).toBe(false)
   expect(readProfileManifest('test', dir).dsh?.profile?.bundles).toEqual([])
 })
 

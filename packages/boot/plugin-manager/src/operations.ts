@@ -160,6 +160,9 @@ const INSTALL_COMMANDS = new Set(['add', 'install', 'i'])
 /** Bound on a pre-install registry lookup when the caller names none. */
 const LOOKUP_TIMEOUT_MS = 20_000
 
+/** pnpm's failure when an existing node_modules belongs to a different store location/version. */
+const PNPM_UNEXPECTED_STORE = /ERR_PNPM_UNEXPECTED_STORE/u
+
 /** Package specs an install command names explicitly, in order. */
 function namedSpecs(args: readonly string[]): string[] {
   const index = args.findIndex(argument => !argument.startsWith('-'))
@@ -286,12 +289,25 @@ function bundleComponentManifests(manifest: ProfileManifest, dir: string, anchor
   })
 }
 
-/** Execute pnpm inside a profile whose caller already holds the profile write lock.
+/**
+ * Restore one optional profile file to its saved contents.
+ * @param path - file path.
+ * @param text - saved contents, or undefined when the file did not exist.
+ */
+async function restoreOptionalFile(path: string, text: string | undefined): Promise<void> {
+  if (text === undefined) await rm(path, { force: true })
+  else await writeFileAtomic(path, text, { mode: 0o600 })
+}
+
+/**
+ * Execute pnpm inside a profile whose caller already holds the profile write lock.
  * Newly installed or updated direct dependencies are checked even when activation is disabled. With `expected`, each
  * of them must be the expected package, which must be installed at its version with a bundle declaration. Any other
  * untouched dependency never blocks an unrelated operation and stays denied at startup.
  * A denial before pnpm runs changes nothing; one after it restores the profile manifest and lockfile and reinstalls
- * the restored lockfile, while downloaded files stay in the pnpm store.
+ * the restored lockfile, while downloaded files stay in the pnpm store. When pnpm refuses an existing node_modules
+ * because it belongs to a different store location, the manifest and lockfile are restored, node_modules is
+ * recreated with the current pnpm, and the operation is retried once.
  * @param context Launcher-owned profile and resolution locations.
  * @param args Pnpm arguments, before relative path anchoring.
  * @param options Output, activation and cancellation policy.
@@ -303,6 +319,22 @@ function bundleComponentManifests(manifest: ProfileManifest, dir: string, anchor
  * The diagnostic file is closed on return or rejection, including preparation and spawn failures.
  */
 export async function runProfilePnpm(
+  context: PackageOperationContext, args: readonly string[], options: PackageOperationOptions,
+): Promise<PackageResult> {
+  const dir = context.dir ?? resolveProfileDir(context.profile, context.home)
+  const manifest = optionalFile(join(dir, 'package.json'))
+  const lockfile = optionalFile(join(dir, 'pnpm-lock.yaml'))
+  const first = await runProfilePnpmOnce(context, args, options)
+  if (first.exitCode === 0 || !PNPM_UNEXPECTED_STORE.test(first.output)) return first
+  options.onOutput?.('dsh: pnpm reported an unexpected store location; recreating the profile node_modules and retrying\n', 'stderr')
+  await restoreOptionalFile(join(dir, 'package.json'), manifest)
+  await restoreOptionalFile(join(dir, 'pnpm-lock.yaml'), lockfile)
+  await rm(join(dir, 'node_modules'), { recursive: true, force: true })
+  return runProfilePnpmOnce(context, args, options)
+}
+
+/** Run one package operation without the legacy-store recovery wrapper. */
+async function runProfilePnpmOnce(
   context: PackageOperationContext, args: readonly string[], options: PackageOperationOptions,
 ): Promise<PackageResult> {
   const dir = context.dir ?? resolveProfileDir(context.profile, context.home)
@@ -442,6 +474,7 @@ export async function runProfilePnpm(
   // for a silence bound to observe: it would fire on a healthy run.
   if (collectors.length > 0) armIdle()
   let exitCode: number
+  let pnpmFailed = false
   try {
     await recordRun(dir, { pid: child.pid, grouped })
     // execa resolves its promise only once the piped stdio has ended, so the
@@ -478,6 +511,7 @@ export async function runProfilePnpm(
     if (completion.status === 'rejected') throw completion.reason
     const result = completion.value
     exitCode = result.exitCode ?? (result.code === 'ENOENT' ? 127 : 1)
+    pnpmFailed = exitCode !== 0 || control.stalled
     if (control.stalled) {
       const notice = `dsh: pnpm printed nothing for ${String(options.idleTimeoutMs)}ms and was terminated\n`
       await log.write(notice)
@@ -581,6 +615,9 @@ export async function runProfilePnpm(
     await rm(runRecordPath(dir), { force: true })
     await log.close()
   }
+  // pnpm can rewrite the manifest/lockfile before a later extraction or link failure; restore them so
+  // a failed package run never leaves a dependency recorded but not installed.
+  if (pnpmFailed) await restore()
   return {
     exitCode, output: output.toString('utf8'), truncated, logPath,
     ...control.stalled ? { timedOut: true } : {}, ...incompatible.length > 0 ? { incompatible } : {},
