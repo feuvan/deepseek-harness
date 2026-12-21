@@ -107,7 +107,10 @@ it('forwards all other commands unchanged and retains package diagnostics', asyn
   const args = ['add', 'github:example/plugin']
   expect(await runPlugin('test', args)).toBe(127)
   expect(runPluginCommand).toHaveBeenCalledWith(expect.objectContaining({ profile: 'test' }), args, expect.objectContaining({ execution: 'cli' }))
-  expect(stderr.mock.calls.map(call => call[0]).join('')).toContain('pnpm was not found')
+  const diagnostics = stderr.mock.calls.map(call => call[0]).join('')
+  expect(diagnostics).toContain('pnpm was not found')
+  expect(diagnostics).toContain('DeepSeek Harness')
+  expect(diagnostics).toContain('desktop/web/tui')
 })
 
 it('uses the installation package runtime without changing CLI authentication or output policy', async () => {

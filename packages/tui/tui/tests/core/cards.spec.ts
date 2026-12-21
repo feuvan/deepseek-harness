@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_MODES, nextCardMode, parseCardMode, type CardMode } from '../../src/cards.ts'
+import { CARD_MODES, nextCardMode, parseCardMode, toggleCardMode, type CardMode } from '../../src/cards.ts'
 import { copy, setCopyLocale } from '../../src/copy.ts'
 
 afterEach(() => {
@@ -65,5 +65,13 @@ describe('nextCardMode', () => {
     }
     expect(mode).toBe('collapsed')
     expect([...seen].sort()).toEqual([...CARD_MODES].sort())
+  })
+})
+
+describe('toggleCardMode', () => {
+  it('toggles collapsed and expanded while hidden expands first', () => {
+    expect(toggleCardMode('collapsed')).toBe('expanded')
+    expect(toggleCardMode('expanded')).toBe('collapsed')
+    expect(toggleCardMode('hidden')).toBe('expanded')
   })
 })

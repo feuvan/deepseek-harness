@@ -15,6 +15,10 @@ import type { BusyEnter } from './config.ts'
 import type { LocaleConfig } from './locale.ts'
 import type { Palette } from './palette.ts'
 import type { ProgramStatusMode } from './program-status.ts'
+import {
+  COLLAPSE_TIMINGS, FOLDED_REPLIES, TRANSCRIPT_VIEW_MODES,
+  type CollapseTiming, type FoldedReplies, type TranscriptViewMode,
+} from './presentation.ts'
 
 /** The configuration categories the panel renders, in display order. */
 export type ConfigSection = 'model' | 'permissions' | 'display'
@@ -85,6 +89,9 @@ export interface ConfigTeamMode {
 
 /** Fields shown in the terminal-display section. */
 export type DisplayField =
+  | 'transcriptView'
+  | 'collapseTiming'
+  | 'foldedReplies'
   | 'color'
   | 'animation'
   | 'previewLines'
@@ -105,6 +112,12 @@ export interface ConfigDisplayState {
   readonly previewLines: number
   /** Maximum transcript blocks kept rendered at once. */
   readonly windowBlocks: number
+  /** Work-details presentation mode for the transcript. */
+  readonly transcriptView: TranscriptViewMode
+  /** When a completed Turn folds its work details. */
+  readonly collapseTiming: CollapseTiming
+  /** Which Assistant replies stay visible when a Turn folds. */
+  readonly foldedReplies: FoldedReplies
   /** Prefix for the terminal title. */
   readonly title: string
   /** Configured interface language, with `auto` still unresolved. */
@@ -169,11 +182,6 @@ export interface ConfigPanelActions {
    */
   toggleCards(): ConfigActionOutcome
   /**
-   * Toggle reasoning visibility.
-   * @returns an optional result the panel reports.
-   */
-  toggleReasoning(): ConfigActionOutcome
-  /**
    * Persist one terminal-display field through the active profile.
    * @param field - terminal-ui configuration field.
    * @param value - display value entered or selected by the user.
@@ -194,8 +202,6 @@ export interface ConfigPanelDeps {
   readonly display: ConfigDisplayState
   /** Localized label of the active tool-card visibility mode, when known. */
   readonly cardsMode?: string | undefined
-  /** Localized label of the active reasoning-visibility level, when known. */
-  readonly reasoningLevel?: string | undefined
   /**
    * Whether configured permission presets persist to the active profile when
    * selected. When `true`, rows in `catalog().defaultOptions` carry
@@ -457,7 +463,7 @@ function permissionRows(deps: ConfigPanelDeps): ConfigRow[] {
  * @param value - the current value rendered as text.
  * @returns the row.
  */
-function displayRow(field: DisplayField, value: string): ConfigRow {
+function displayRow(field: 'screen', value: string): ConfigRow {
   return {
     id: `display.${field}`,
     section: 'display',
@@ -510,7 +516,45 @@ function displayRows(deps: ConfigPanelDeps): ConfigRow[] {
     prompt: true,
     activate: action(field),
   })
+  const preference = (
+    field: 'transcriptView' | 'collapseTiming' | 'foldedReplies',
+    label: string,
+    description: string,
+    value: string,
+    values: readonly string[],
+  ): ConfigRow => ({
+    id: `display.${field}`,
+    section: 'display',
+    label,
+    value,
+    scope: 'profile',
+    readOnly: false,
+    description,
+    cycle: values,
+    activate: action(field),
+  })
   return [
+    preference(
+      'transcriptView',
+      copy.workDetails.title,
+      copy.workDetails.description,
+      copy.workDetails.levels[display.transcriptView],
+      TRANSCRIPT_VIEW_MODES.map(mode => copy.workDetails.levels[mode]),
+    ),
+    preference(
+      'collapseTiming',
+      copy.workDetails.collapse.title,
+      copy.workDetails.collapse.description,
+      copy.workDetails.collapse.levels[display.collapseTiming],
+      COLLAPSE_TIMINGS.map(timing => copy.workDetails.collapse.levels[timing]),
+    ),
+    preference(
+      'foldedReplies',
+      copy.workDetails.foldedReplies.title,
+      copy.workDetails.foldedReplies.description,
+      copy.workDetails.foldedReplies.levels[display.foldedReplies],
+      FOLDED_REPLIES.map(replies => copy.workDetails.foldedReplies.levels[replies]),
+    ),
     bool('color', display.color),
     bool('animation', display.animation),
     prompt('previewLines', String(display.previewLines)),
@@ -529,16 +573,6 @@ function displayRows(deps: ConfigPanelDeps): ConfigRow[] {
       readOnly: false,
       description: copy.config.descriptions.cards,
       activate: () => deps.actions.toggleCards(),
-    },
-    {
-      id: 'display.reasoning',
-      section: 'display',
-      label: copy.config.reasoning,
-      value: deps.reasoningLevel ?? '',
-      scope: 'session',
-      readOnly: false,
-      description: copy.config.descriptions.reasoning,
-      activate: () => deps.actions.toggleReasoning(),
     },
   ]
 }

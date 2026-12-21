@@ -1108,6 +1108,26 @@ describe('TerminalApp /plugin', () => {
     await submitLine(managed, '/plugin unknown')
     await vi.waitFor(() => { expect(managed.transcriptText()).toContain(copy.plugin.usage) })
   })
+
+  it('directs missing pnpm failures to install DeepSeek Harness', async () => {
+    const manager = pluginManager()
+    manager.installBundle.mockResolvedValueOnce({
+      changed: false,
+      application: 'failed',
+      packageResult: { kind: 'pnpm-missing' },
+    })
+    const harness = await lifecycleHarness({ services: { pluginManager: manager } })
+    harness.start()
+    await harness.awaitStarted()
+    await submitLine(harness, '/plugin add pkg')
+    await vi.waitFor(() => {
+      const text = harness.transcriptText().replace(/\s+/gu, ' ')
+      expect(text).toContain('DeepSeek Harness')
+      expect(text).toContain('desktop/web/tui')
+    })
+    expect(copy.plugin.pnpmMissing).toContain('DeepSeek Harness')
+    expect(copy.plugin.pnpmMissing).toContain('desktop/web/tui')
+  })
 })
 
 describe('TerminalApp direct stderr capture', () => {
@@ -1145,6 +1165,9 @@ describe('TerminalApp live configuration', () => {
       windowBlocks: 120,
       title: 'Live terminal',
       busyEnter: 'steer',
+      transcriptView: 'verbose',
+      collapseTiming: 'next-input',
+      foldedReplies: 'final',
     }))
 
     expect(privateValue(harness.app, 'config')).toMatchObject({
@@ -1154,7 +1177,13 @@ describe('TerminalApp live configuration', () => {
       windowBlocks: 120,
       title: 'Live terminal',
       busyEnter: 'steer',
+      transcriptView: 'verbose',
+      collapseTiming: 'next-input',
+      foldedReplies: 'final',
     })
+    expect(transcript.transcriptView()).toBe('verbose')
+    expect(transcript.collapseTiming()).toBe('next-input')
+    expect(transcript.foldedReplies()).toBe('final')
     expect(privateValue(harness.app, 'palette')).toMatchObject({ color: true })
     expect(title).toHaveBeenLastCalledWith('Live terminal')
     expect(Reflect.get(transcript, 'deps')).toMatchObject({ previewLines: 8, windowBlocks: 120 })
@@ -1537,29 +1566,31 @@ describe('TerminalApp input handling', () => {
     })
     const transcript = privateValue(harness.app, 'transcript') as TerminalTranscript
 
-    expect(transcript.reasoningLevel()).toBe('standard')
-    expect(harness.transcriptText()).toContain('thought four')
-    expect(harness.transcriptText()).not.toContain('thought five')
-    expect(harness.transcriptText()).toContain(copy.notice.hiddenLines(2))
+    expect(transcript.transcriptView()).toBe('standard')
+    expect(harness.transcriptText()).toContain('thought one')
+    expect(harness.transcriptText()).not.toContain('thought two')
+    expect(harness.transcriptText()).toContain(copy.notice.hiddenLines(5))
 
     harness.terminal.headless.press('\x12')
-    expect(transcript.reasoningLevel()).toBe('detailed')
+    expect(transcript.transcriptView()).toBe('detailed')
     // Kitty's release report for the same physical key must not toggle again.
     harness.terminal.headless.press('\u001b[114;5:3u')
-    expect(transcript.reasoningLevel()).toBe('detailed')
-    expect(harness.transcriptText()).toContain('thought six')
-    expect(footerText(harness.app)).toContain(copy.reasoning.label(copy.reasoning.levels.detailed))
-    expect(harness.transcriptText()).not.toContain('Reasoning visibility:')
+    expect(transcript.transcriptView()).toBe('detailed')
+    expect(harness.transcriptText()).not.toContain('thought six')
+    expect(footerText(harness.app)).toContain(copy.workDetails.label(copy.workDetails.levels.detailed))
+    expect(harness.transcriptText()).not.toContain('Work details:')
     expect(harness.terminal.renderNow).toHaveBeenCalledWith(true)
 
     harness.terminal.headless.press('\x12')
-    expect(transcript.reasoningLevel()).toBe('verbose')
+    expect(transcript.transcriptView()).toBe('verbose')
+    expect(harness.transcriptText()).toContain('thought six')
+    expect(harness.transcriptText()).not.toContain(copy.notice.hiddenLines(5))
     harness.terminal.headless.press('\x12')
-    expect(transcript.reasoningLevel()).toBe('compact')
-    expect(harness.transcriptText()).not.toContain('thought two')
-    expect(harness.transcriptText()).toContain(copy.notice.hiddenLines(5))
+    expect(transcript.transcriptView()).toBe('compact')
+    expect(harness.transcriptText()).not.toContain('thought one')
+    expect(harness.transcriptText()).not.toContain(copy.notice.hiddenLines(5))
     harness.terminal.headless.press('\x12')
-    expect(transcript.reasoningLevel()).toBe('standard')
+    expect(transcript.transcriptView()).toBe('standard')
 
     harness.ctx.emit('session/event', harness.session, toolCall(1, 1, 1, 'call-1', 'echo', '{}'))
     expect(transcript.cardsMode()).toBe('collapsed')
@@ -1570,7 +1601,12 @@ describe('TerminalApp input handling', () => {
     expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.expanded))
     expect(harness.transcriptText()).not.toContain('Tool cards:')
     harness.terminal.headless.press('\x0f')
-    expect(transcript.cardsMode()).toBe('hidden')
+    expect(transcript.cardsMode()).toBe('collapsed')
+    expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.collapsed))
+    expect(harness.transcriptText()).toContain('Tool / echo')
+
+    await submitLine(harness, '/cards hidden')
+    await vi.waitFor(() => { expect(transcript.cardsMode()).toBe('hidden') })
     expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.hidden))
     expect(harness.transcriptText()).not.toContain('Tool / echo')
 
@@ -2870,6 +2906,19 @@ describe('TerminalApp live display settings', () => {
     harness.terminal.headless.press('\r')
     for (const key of ['\x7f', '\x7f', '5', '\r']) harness.terminal.headless.press(key)
     await vi.waitFor(() => { expect(updates.at(-1)).toEqual({ namespace: 'terminal-ui', patch: { previewLines: 5 } }) })
+
+    await pressConfigRow(harness, panel, 'display', 'display.transcriptView')
+    await vi.waitFor(() => {
+      expect(updates.at(-1)).toEqual({ namespace: 'terminal-ui', patch: { transcriptView: 'detailed' } })
+    })
+    await pressConfigRow(harness, panel, 'display', 'display.collapseTiming')
+    await vi.waitFor(() => {
+      expect(updates.at(-1)).toEqual({ namespace: 'terminal-ui', patch: { collapseTiming: 'next-input' } })
+    })
+    await pressConfigRow(harness, panel, 'display', 'display.foldedReplies')
+    await vi.waitFor(() => {
+      expect(updates.at(-1)).toEqual({ namespace: 'terminal-ui', patch: { foldedReplies: 'final' } })
+    })
   })
 
   it('validates every display field and reports write failures', async () => {
@@ -2897,6 +2946,10 @@ describe('TerminalApp live display settings', () => {
     expect(displayValue.call(harness.app, 'title', '  ')).toBeUndefined()
     expect(displayValue.call(harness.app, 'locale', 'zh')).toBe('zh')
     expect(displayValue.call(harness.app, 'busyEnter', 'steer')).toBe('steer')
+    expect(displayValue.call(harness.app, 'transcriptView', 'Detailed')).toBe('detailed')
+    expect(displayValue.call(harness.app, 'transcriptView', 'bogus')).toBeUndefined()
+    expect(displayValue.call(harness.app, 'collapseTiming', 'On next message')).toBe('next-input')
+    expect(displayValue.call(harness.app, 'foldedReplies', 'Final answer only')).toBe('final')
     expect(displayValue.call(harness.app, 'screen', 'fullscreen')).toBeUndefined()
 
     await submitLine(harness, '/config')
@@ -4027,7 +4080,7 @@ describe('TerminalApp /config dock', () => {
     const harness = await lifecycleHarness({
       agentOptions: { provider: 'alpha', model: 'm-1' },
       llm: effortsLlm({ defaultEffort: ReasoningEffortId('low') }),
-      services: { permissionPresets: CONFIG_PRESETS },
+      services: { permissionPresets: CONFIG_PRESETS, settings: { update: async () => {} } },
       execute: async () => ({ commandId: CommandId('command-1'), result: { kind: 'success' } }),
       values: { permissions: { currentValue: 'workspace-write' } },
     })
@@ -4049,12 +4102,10 @@ describe('TerminalApp /config dock', () => {
     })
     expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.expanded))
     expect(harness.transcriptText()).toBe('')
-    await pressConfigRow(harness, panel, 'display', 'display.reasoning')
-    expect(transcript.reasoningLevel()).toBe('detailed')
+    await pressConfigRow(harness, panel, 'display', 'display.transcriptView')
     await vi.waitFor(() => {
-      expect(dockText(harness.app)).toContain(copy.reasoning.levels.detailed)
+      expect(dockText(harness.app)).toContain(copy.workDetails.levels.detailed)
     })
-    expect(footerText(harness.app)).toContain(copy.reasoning.label(copy.reasoning.levels.detailed))
 
     await pressConfigRow(harness, panel, 'model', 'model.change')
     await waitForDock(harness, copy.model.title)
@@ -4910,7 +4961,7 @@ async function storedSessionHarness(options: StoredSessionOptions = {}): Promise
   return { harness, target, handoff }
 }
 
-describe('TerminalApp reasoning visibility', () => {
+describe('TerminalApp work details', () => {
   it('sets and cycles the reasoning level through the command', async () => {
     const harness = await lifecycleHarness()
     harness.start()
@@ -4918,13 +4969,13 @@ describe('TerminalApp reasoning visibility', () => {
     const transcript = privateValue(harness.app, 'transcript') as TerminalTranscript
 
     await submitLine(harness, '/reasoning detailed')
-    await vi.waitFor(() => { expect(transcript.reasoningLevel()).toBe('detailed') })
+    await vi.waitFor(() => { expect(transcript.transcriptView()).toBe('detailed') })
     expect(harness.transcriptText()).toBe('')
-    expect(footerText(harness.app)).toContain(copy.reasoning.label(copy.reasoning.levels.detailed))
+    expect(footerText(harness.app)).toContain(copy.workDetails.label(copy.workDetails.levels.detailed))
     expect(harness.terminal.renderNow).toHaveBeenCalledWith(true)
 
     await submitLine(harness, '/reasoning')
-    await vi.waitFor(() => { expect(transcript.reasoningLevel()).toBe('verbose') })
+    await vi.waitFor(() => { expect(transcript.transcriptView()).toBe('verbose') })
   })
 
   it('parses the localized level names', async () => {
@@ -4936,9 +4987,9 @@ describe('TerminalApp reasoning visibility', () => {
 
     await submitLine(harness, '/reasoning 详细')
 
-    await vi.waitFor(() => { expect(transcript.reasoningLevel()).toBe('detailed') })
+    await vi.waitFor(() => { expect(transcript.transcriptView()).toBe('detailed') })
     expect(harness.transcriptText()).toBe('')
-    expect(footerText(harness.app)).toContain(copy.reasoning.label(copy.reasoning.levels.detailed))
+    expect(footerText(harness.app)).toContain(copy.workDetails.label(copy.workDetails.levels.detailed))
   })
 
   it('reports the available levels for an unknown argument', async () => {
@@ -4949,13 +5000,13 @@ describe('TerminalApp reasoning visibility', () => {
     await submitLine(harness, '/reasoning turbo')
 
     await vi.waitFor(() => {
-      expect(harness.transcriptText()).toContain(copy.reasoning.available('compact, standard, detailed, verbose'))
+      expect(harness.transcriptText()).toContain(copy.workDetails.available('compact, standard, detailed, verbose'))
     })
   })
 
   it('ignores a level change before the transcript exists', async () => {
     const harness = await lifecycleHarness()
-    const setLevel = privateValue(harness.app, 'setReasoningVisibility') as (argument: string | undefined) => void
+    const setLevel = privateValue(harness.app, 'setWorkDetails') as (argument: string | undefined) => void
 
     expect(() => { setLevel.call(harness.app, 'detailed') }).not.toThrow()
   })
@@ -4969,7 +5020,7 @@ describe('TerminalApp reasoning visibility', () => {
     await submitLine(harness, '/status')
     const panel = await dockPanel(harness)
 
-    expect(panel.render(100).join('\n')).toContain(copy.reasoning.levels.standard)
+    expect(panel.render(100).join('\n')).toContain(copy.workDetails.levels.standard)
     expect(footerText(harness.app)).toContain(copy.cards.label(copy.cards.levels.collapsed))
   })
 
@@ -4983,7 +5034,7 @@ describe('TerminalApp reasoning visibility', () => {
     const panel = await dockPanel(harness)
 
     expect(panel.render(100).join('\n')).toContain(copy.statusPanel.reasoning)
-    expect(panel.render(100).join('\n')).toContain(copy.reasoning.levels.compact)
+    expect(panel.render(100).join('\n')).toContain(copy.workDetails.levels.compact)
     expect(panel.render(100).join('\n')).toContain(copy.statusPanel.effort)
   })
 })
@@ -7332,12 +7383,12 @@ describe('TerminalApp inline dock reanchor', () => {
     expect(render).toHaveBeenCalledWith(true)
     await vi.waitFor(async () => {
       const text = (await screenLines(harness.terminal.headless)).join('\n')
-      expect(text).toContain('line 1')
+      expect(text).not.toContain('line 1')
       expect(text).not.toContain('line 6')
-      expect(text).not.toContain('Reasoning visibility:')
+      expect(text).not.toContain('Work details:')
     })
 
-    // Expanding then hiding tool cards must remain independent of reasoning and force renderNow(true).
+    // Ctrl+O toggles expansion; explicit /cards hidden hides tool cards and forces renderNow(true).
     harness.terminal.headless.press('\x0f')
     await waitForScreen(harness.terminal.headless, 'Tool / echo')
     reanchor.mockClear()
@@ -7348,9 +7399,18 @@ describe('TerminalApp inline dock reanchor', () => {
     expect(render).toHaveBeenCalledWith(true)
     await vi.waitFor(async () => {
       const text = (await screenLines(harness.terminal.headless)).join('\n')
-      expect(text).not.toContain('Tool / echo')
-      expect(text).toContain('line 1')
+      expect(text).toContain('Tool / echo')
+      expect(text).not.toContain('line 1')
       expect(text).not.toContain('Tool cards:')
+    })
+    reanchor.mockClear()
+    render.mockClear()
+    submitCommand(harness, '/cards hidden')
+    expect(reanchor).toHaveBeenCalledOnce()
+    expect(render).toHaveBeenCalledWith(true)
+    await vi.waitFor(async () => {
+      const text = (await screenLines(harness.terminal.headless)).join('\n')
+      expect(text).not.toContain('Tool / echo')
     })
     vi.restoreAllMocks()
   })

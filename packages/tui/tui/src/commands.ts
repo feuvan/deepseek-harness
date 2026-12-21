@@ -10,7 +10,7 @@ import { createUserMessage, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SlashCommand } from '@earendil-works/pi-tui'
 import { copy } from './copy.ts'
-import { REASONING_LEVELS } from './reasoning.ts'
+import { TRANSCRIPT_VIEW_MODES } from './presentation.ts'
 import type { BusyEnter } from './config.ts'
 import type { TerminalCommand } from './contribution.ts'
 import { CARD_MODES } from './cards.ts'
@@ -26,7 +26,7 @@ export interface LocalCommands {
   model(): void
   /** Clear the rendered transcript without touching the Session log. */
   clear(): void
-  /** Cycle or set the reasoning visibility; an absent argument advances the level. */
+  /** Cycle or set the work details mode; an absent argument advances the level. */
   reasoning(argument: string | undefined): void | Promise<void>
   /** Cycle or set the tool-card visibility; an absent argument advances the mode. */
   cards(argument: string | undefined): void | Promise<void>
@@ -102,6 +102,8 @@ export interface ComposerDeps {
   readonly isPlanModeActive?: () => boolean
   /** Invoked after a registered `ctx.commands` command settles so mode chrome refreshes. */
   readonly onCommandSettled?: () => void
+  /** Invoked when an ordinary prompt is submitted to an idle Agent, ending deferred folding. */
+  readonly onPromptSubmitted?: () => void
   /** Argument suggestions for terminal-local and registered commands. */
   readonly choices?: {
     /** @returns the current model's reasoning efforts, plus the provider default when offered. */
@@ -254,6 +256,7 @@ export class Composer {
   private send(agent: Agent, content: ContentBlock[], mode: 'auto' | BusyEnter): void {
     const message = createUserMessage({ content, source: { kind: 'user' } })
     if (agent.status !== 'running') {
+      this.deps.onPromptSubmitted?.()
       agent.followup(message)
       return
     }
@@ -317,14 +320,14 @@ export class Composer {
   }
 
   /**
-   * List the static reasoning-visibility level choices.
+   * List the static work-details mode choices.
    * @param prefix - typed argument prefix.
    * @returns matching completion items.
    */
   private reasoningChoices(prefix: string): { value: string; label: string }[] {
     const query = prefix.trim().toLowerCase()
-    return REASONING_LEVELS
-      .map(level => ({ value: level, label: copy.reasoning.levels[level] }))
+    return TRANSCRIPT_VIEW_MODES
+      .map(level => ({ value: level, label: copy.workDetails.levels[level] }))
       .filter(item => item.value.includes(query) || item.label.toLowerCase().includes(query))
   }
 

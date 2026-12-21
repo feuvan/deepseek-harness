@@ -10,6 +10,9 @@ describe('resolveConfig', () => {
       animation: false,
       previewLines: 4,
       windowBlocks: 20,
+      transcriptView: 'compact',
+      collapseTiming: 'next-input',
+      foldedReplies: 'final',
       title: 'Test',
       locale: 'auto',
       busyEnter: 'queue',
@@ -21,6 +24,9 @@ describe('resolveConfig', () => {
       animation: false,
       previewLines: 4,
       windowBlocks: 20,
+      transcriptView: 'compact',
+      collapseTiming: 'next-input',
+      foldedReplies: 'final',
       title: 'Test',
       locale: 'auto',
       busyEnter: 'queue',
@@ -37,6 +43,9 @@ describe('resolveConfig', () => {
       animation: true,
       previewLines: 4,
       windowBlocks: 20,
+      transcriptView: 'compact',
+      collapseTiming: 'next-input',
+      foldedReplies: 'final',
       title: 'Test',
       locale: 'auto',
       busyEnter: 'steer',
@@ -52,6 +61,9 @@ describe('resolveConfig', () => {
     expect(parsed.previewLines.get()).toBe(10)
     expect(parsed.locale.get()).toBe('auto')
     expect(parsed.windowBlocks.get()).toBe(200)
+    expect(parsed.transcriptView.get()).toBe('standard')
+    expect(parsed.collapseTiming.get()).toBe('completion')
+    expect(parsed.foldedReplies.get()).toBe('all')
     expect(parsed.title.get()).toBe('DeepSeek Harness')
     expect(parsed.busyEnter.get()).toBe('queue')
     expect(parsed.programStatus.get()).toBe('auto')
@@ -62,6 +74,9 @@ describe('resolveConfig', () => {
       animation: true,
       previewLines: 10,
       windowBlocks: 200,
+      transcriptView: 'standard',
+      collapseTiming: 'completion',
+      foldedReplies: 'all',
       title: 'DeepSeek Harness',
       locale: 'auto',
       busyEnter: 'queue',
@@ -77,6 +92,9 @@ describe('resolveConfig', () => {
       animation: true,
       previewLines: 10,
       windowBlocks: 200,
+      transcriptView: 'standard',
+      collapseTiming: 'completion',
+      foldedReplies: 'all',
       title: 'Test',
       locale: 'en',
       busyEnter: 'steer',

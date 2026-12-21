@@ -33,8 +33,10 @@ import { ModelSelectorPanel, loadTuiModelCatalog, nextEffort, type TuiModelCatal
 import { TerminalAutocompleteProvider } from './autocomplete.ts'
 import { expandPromptMentions } from './mentions.ts'
 import { readClipboardImage } from './clipboard.ts'
-import { nextReasoningLevel, parseReasoningLevel, REASONING_LEVELS } from './reasoning.ts'
-import { CARD_MODES, nextCardMode, parseCardMode } from './cards.ts'
+import {
+  nextTranscriptView, parseCollapseTiming, parseFoldedReplies, parseTranscriptView, TRANSCRIPT_VIEW_MODES,
+} from './presentation.ts'
+import { CARD_MODES, nextCardMode, parseCardMode, toggleCardMode } from './cards.ts'
 import { ModalHost, registerApprovalAnswerer, registerQuestionAnswerer, type InteractionDock } from './interactions.ts'
 import { StatusModel, resolvePlanModeStatus, type PlanModeService } from './status.ts'
 import { openMarkdownInExternalEditor } from './external-editor.ts'
@@ -252,6 +254,12 @@ export class TerminalApp {
     }
     this.transcript?.setPreviewLines(next.previewLines)
     this.transcript?.setWindowBlocks(next.screen === 'inline' ? Number.MAX_SAFE_INTEGER : next.windowBlocks)
+    const presentationChanged = next.transcriptView !== previous.transcriptView
+      || next.collapseTiming !== previous.collapseTiming
+      || next.foldedReplies !== previous.foldedReplies
+    if (next.transcriptView !== previous.transcriptView) this.transcript?.setTranscriptView(next.transcriptView)
+    if (next.collapseTiming !== previous.collapseTiming) this.transcript?.setCollapseTiming(next.collapseTiming)
+    if (next.foldedReplies !== previous.foldedReplies) this.transcript?.setFoldedReplies(next.foldedReplies)
     if (next.locale !== previous.locale) setCopyLocale(resolveLocale(next.locale))
     if (next.locale !== previous.locale || next.color !== previous.color) this.syncComposerAppearance()
     if (next.title !== previous.title) this.tui?.terminal.setTitle(this.titleLine())
@@ -259,7 +267,8 @@ export class TerminalApp {
       this.terminal?.programStatus?.setMode(next.programStatus)
       this.updateActivity()
     }
-    this.tui?.requestRender()
+    if (presentationChanged && this.transcript !== undefined && this.tui !== undefined) this.redrawTranscript()
+    else this.tui?.requestRender()
   }
 
   /** Stop the running-status animation, if started. */
@@ -813,6 +822,7 @@ export class TerminalApp {
       const result = await manager.installBundle(spec)
       if (result.application === 'restart-required') this.transcript?.notice(copy.plugin.restartRequired)
       else if (result.application === 'applied') this.transcript?.notice(copy.plugin.installed(spec))
+      else if (result.packageResult?.kind === 'pnpm-missing') this.transcript?.notice(copy.plugin.pnpmMissing)
       else this.transcript?.notice(copy.plugin.failed(result.application))
       await this.refreshPluginPanel()
     } catch (error: unknown) {
@@ -828,6 +838,7 @@ export class TerminalApp {
       const result = await manager.removeBundle(name)
       if (result.application === 'restart-required') this.transcript?.notice(copy.plugin.restartRequired)
       else if (result.application === 'applied') this.transcript?.notice(copy.plugin.removed(name))
+      else if (result.packageResult?.kind === 'pnpm-missing') this.transcript?.notice(copy.plugin.pnpmMissing)
       else this.transcript?.notice(copy.plugin.failed(result.application))
       await this.refreshPluginPanel()
     } catch (error: unknown) {
@@ -1168,6 +1179,9 @@ export class TerminalApp {
     this.transcript = transcript
     transcript.setRenderWidth(tui.terminal.columns)
     transcript.setAgent(agent)
+    transcript.setTranscriptView(this.config.transcriptView)
+    transcript.setCollapseTiming(this.config.collapseTiming)
+    transcript.setFoldedReplies(this.config.foldedReplies)
     const selection = this.selection
     /* v8 ignore next -- run() installs the selection before this renderer is built */
     if (selection === undefined) throw /* plain-error: TerminalApp.run installs this.selection before startTerminal runs. */ new Error('terminal-ui: model selection was not installed before the renderer started')
@@ -1178,7 +1192,7 @@ export class TerminalApp {
       config: this.config,
       animation: () => this.config.animation,
       effort: () => this.effectiveEffort(),
-      reasoning: () => this.transcript?.reasoningLevel() ?? 'standard',
+      reasoning: () => this.transcript?.transcriptView() ?? 'standard',
       cards: () => this.transcript?.cardsMode() ?? 'collapsed',
       turnStartedAt: () => transcript.turnStartedAt(),
       requestRender: () => {
@@ -1214,6 +1228,7 @@ export class TerminalApp {
         this.footer?.invalidate()
         tui.requestRender()
       },
+      onPromptSubmitted: () => { this.transcript?.endDeferredFold() },
       choices: {
         efforts: () => this.effortChoices(),
         permissions: () => this.permissionChoices(),
@@ -1227,7 +1242,7 @@ export class TerminalApp {
           this.transcript?.clear()
           this.updateActivity()
         },
-        reasoning: (argument) => { this.setReasoningVisibility(argument) },
+        reasoning: (argument) => { this.setWorkDetails(argument) },
         cards: (argument) => { this.setCardsMode(argument) },
         effort: argument => this.setEffort(argument),
         permission: (argument) => { this.choosePermission(argument) },
@@ -1437,11 +1452,11 @@ export class TerminalApp {
         return { consume: true }
       }
       if (matchesKey(data, 'ctrl+o')) {
-        this.setCardsMode(undefined)
+        this.setCardsMode(undefined, true)
         return { consume: true }
       }
       if (matchesKey(data, 'ctrl+r')) {
-        this.setReasoningVisibility(undefined)
+        this.setWorkDetails(undefined)
         return { consume: true }
       }
       if (matchesKey(data, 'ctrl+l')) {
@@ -2711,11 +2726,6 @@ export class TerminalApp {
         panel.setRows(buildRows())
         return undefined
       },
-      toggleReasoning: () => {
-        this.setReasoningVisibility(undefined)
-        panel.setRows(buildRows())
-        return undefined
-      },
       setDisplay: async (field, value) => {
         const settings = this.ctx.get('settings') as SettingsService | undefined
         if (settings === undefined) return { failed: true, notice: copy.config.failed(copy.config.unavailable('settings')) }
@@ -2729,17 +2739,20 @@ export class TerminalApp {
         }
       },
     }
-    const display = {
+    const displayState = () => ({
       color: this.config.color,
       animation: this.config.animation,
       previewLines: this.config.previewLines,
       windowBlocks: this.config.screen === 'inline' ? Number.MAX_SAFE_INTEGER : this.config.windowBlocks,
+      transcriptView: this.config.transcriptView,
+      collapseTiming: this.config.collapseTiming,
+      foldedReplies: this.config.foldedReplies,
       title: this.config.title,
       locale: this.config.locale,
       busyEnter: this.config.busyEnter,
       programStatus: this.config.programStatus,
       screen: this.config.screen,
-    }
+    })
     let configPermissionPresets: ConfigPermissionService | undefined
     if (permissionPresets !== undefined) {
       configPermissionPresets = {
@@ -2764,10 +2777,9 @@ export class TerminalApp {
         effortImplicit: this.effectiveEffort().implicit,
       },
       permission: this.status?.snapshot().permission,
-      display,
+      display: displayState(),
       /* v8 ignore start -- openConfigPanel runs after startTerminal created this.transcript */
       cardsMode: copy.cards.levels[this.transcript?.cardsMode() ?? 'collapsed'],
-      reasoningLevel: copy.reasoning.levels[this.transcript?.reasoningLevel() ?? 'standard'],
       /* v8 ignore stop */
       persistPermissions: this.ctx.get('settings') !== undefined,
       ...(teamMode === undefined ? {} : { teamMode }),
@@ -2867,6 +2879,12 @@ export class TerminalApp {
       case 'locale':
       case 'busyEnter':
         return value
+      case 'transcriptView':
+        return parseTranscriptView(value)
+      case 'collapseTiming':
+        return parseCollapseTiming(value)
+      case 'foldedReplies':
+        return parseFoldedReplies(value)
       case 'programStatus':
         return value === 'auto' || value === 'always' || value === 'off' ? value : undefined
       case 'screen':
@@ -2888,25 +2906,25 @@ export class TerminalApp {
   }
 
   /**
-   * Cycle or set the transcript's reasoning-visibility level.
-   * @param argument - an optional level id or localized name.
+   * Cycle or set the transcript's work-details mode.
+   * @param argument - an optional mode id or localized name.
    */
-  private setReasoningVisibility(argument: string | undefined): void {
+  private setWorkDetails(argument: string | undefined): void {
     const transcript = this.transcript
     if (transcript === undefined) return
     const query = argument?.trim()
     let level
     if (query === undefined || query === '') {
-      level = nextReasoningLevel(transcript.reasoningLevel())
+      level = nextTranscriptView(transcript.transcriptView())
     } else {
-      const parsed = parseReasoningLevel(query)
+      const parsed = parseTranscriptView(query)
       if (parsed === undefined) {
-        transcript.notice(copy.reasoning.available(REASONING_LEVELS.join(', ')))
+        transcript.notice(copy.workDetails.available(TRANSCRIPT_VIEW_MODES.join(', ')))
         return
       }
       level = parsed
     }
-    transcript.setReasoningLevel(level)
+    transcript.setTranscriptView(level)
     this.footer?.invalidate()
     this.redrawTranscript()
   }
@@ -2914,14 +2932,15 @@ export class TerminalApp {
   /**
    * Cycle or set the tool-card visibility mode.
    * @param argument - explicit mode id or localized name; absent cycles.
+   * @param expandToggle - when true, an absent argument toggles only collapsed and expanded.
    */
-  private setCardsMode(argument: string | undefined): void {
+  private setCardsMode(argument: string | undefined, expandToggle = false): void {
     const transcript = this.transcript
     if (transcript === undefined) return
     const query = argument?.trim()
     let mode
     if (query === undefined || query === '') {
-      mode = nextCardMode(transcript.cardsMode())
+      mode = expandToggle ? toggleCardMode(transcript.cardsMode()) : nextCardMode(transcript.cardsMode())
     } else {
       const parsed = parseCardMode(query)
       if (parsed === undefined) {
@@ -3691,7 +3710,7 @@ export class TerminalApp {
       `${labels.model.padEnd(12, ' ')} ${state.model}`,
       `${labels.preset.padEnd(12, ' ')} ${preset === undefined ? labels.notAvailable : this.presetLabel(preset)}`,
       `${labels.effort.padEnd(12, ' ')} ${effort}`,
-      `${labels.reasoning.padEnd(12, ' ')} ${copy.reasoning.levels[this.transcript?.reasoningLevel() ?? 'standard']}`,
+      `${labels.reasoning.padEnd(12, ' ')} ${copy.workDetails.levels[this.transcript?.transcriptView() ?? 'standard']}`,
       `${labels.cards.padEnd(12, ' ')} ${copy.cards.levels[this.transcript?.cardsMode() ?? 'collapsed']}`,
       `${labels.permissions.padEnd(12, ' ')} ${state.permission ?? 'unknown'}`,
       `${labels.state.padEnd(12, ' ')} ${state.status}`,

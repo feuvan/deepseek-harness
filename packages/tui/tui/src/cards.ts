@@ -44,3 +44,14 @@ export function parseCardMode(raw: string | undefined): CardMode | undefined {
 export function nextCardMode(mode: CardMode): CardMode {
   return NEXT_MODE[mode]
 }
+
+/**
+ * Toggle the shortcut expansion state between following work-details folding
+ * and expanding every group and card. A hidden state always expands first so
+ * the shortcut never hides content.
+ * @param mode - the current mode.
+ * @returns `'expanded'` unless cards are already expanded, then `'collapsed'`.
+ */
+export function toggleCardMode(mode: CardMode): CardMode {
+  return mode === 'expanded' ? 'collapsed' : 'expanded'
+}

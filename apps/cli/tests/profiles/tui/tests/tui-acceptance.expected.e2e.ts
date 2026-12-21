@@ -157,7 +157,7 @@ describe('dsh --profile tui under a PTY', () => {
     await writeFile(readyPath, 'interactive\n')
     await waitForText(child, 'Synthetic acceptance prompt')
     await waitForText(child, 'Synthetic assistant reply.')
-    await waitForText(child, 'Tool / tui-acceptance')
+    await waitForText(child, 'Called tools, thinking about the next step')
     await waitForText(child, 'Proceed?')
     expect(child.programStatus()).toEqual({
       state: 'blocked',

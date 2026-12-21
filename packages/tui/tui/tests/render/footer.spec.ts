@@ -14,7 +14,7 @@ function completeSnapshot(overrides: Partial<FooterSnapshot> = {}): FooterSnapsh
     model: 'deepseek/deepseek-chat',
     effort: 'high',
     effortImplicit: false,
-    reasoning: copy.reasoning.label('standard'),
+    reasoning: copy.workDetails.label(copy.workDetails.levels.standard),
     cards: copy.cards.label('collapsed'),
     inputTokens: 1200,
     outputTokens: 345,
@@ -45,7 +45,7 @@ describe('Footer', () => {
     expect(lines).toHaveLength(2)
     expect(lines[0]).toBe('session Session title · /work/repo')
     expect(lines[1]).toBe(
-      ' deepseek/deepseek-chat · high · reasoning standard · cards collapsed · ↑1200 ↓345 · cache 50% · ctx 25% · workspace-write · idle · 42s',
+      ' deepseek/deepseek-chat · high · work details Standard · cards collapsed · ↑1200 ↓345 · cache 50% · ctx 25% · workspace-write · idle · 42s',
     )
   })
 
@@ -58,7 +58,7 @@ describe('Footer', () => {
       permission: undefined,
       elapsedSeconds: undefined,
     })).render(120)
-    expect(explicit[1]).toBe(' alpha/m-1 · high · reasoning standard · cards collapsed · ↑1200 ↓345 · idle')
+    expect(explicit[1]).toBe(' alpha/m-1 · high · work details Standard · cards collapsed · ↑1200 ↓345 · idle')
 
     const effectiveDefault = footer(completeSnapshot({
       model: 'alpha/m-1',
@@ -69,14 +69,14 @@ describe('Footer', () => {
       permission: undefined,
       elapsedSeconds: undefined,
     })).render(120)
-    expect(effectiveDefault[1]).toBe(' alpha/m-1 · low · reasoning standard · cards collapsed · ↑1200 ↓345 · idle')
+    expect(effectiveDefault[1]).toBe(' alpha/m-1 · low · work details Standard · cards collapsed · ↑1200 ↓345 · idle')
   })
 
   it('renders the localized reasoning level', () => {
-    const line = secondLine(completeSnapshot({ reasoning: copy.reasoning.label('verbose') }), 200)
+    const line = secondLine(completeSnapshot({ reasoning: copy.workDetails.label(copy.workDetails.levels.verbose) }), 200)
 
-    expect(line).toContain(copy.reasoning.label('verbose'))
-    expect(line.indexOf(copy.reasoning.label('verbose'))).toBeGreaterThan(line.indexOf('high'))
+    expect(line).toContain(copy.workDetails.label(copy.workDetails.levels.verbose))
+    expect(line.indexOf(copy.workDetails.label(copy.workDetails.levels.verbose))).toBeGreaterThan(line.indexOf('high'))
   })
 
   it('omits the title separator when the Session has no title', () => {
@@ -92,7 +92,7 @@ describe('Footer', () => {
       permission: undefined,
       elapsedSeconds: undefined,
     })).render(120)
-    expect(lines[1]).toBe(' deepseek/deepseek-chat · reasoning standard · cards collapsed · ↑1200 ↓345 · idle')
+    expect(lines[1]).toBe(' deepseek/deepseek-chat · work details Standard · cards collapsed · ↑1200 ↓345 · idle')
   })
 
   it('highlights an unanimated running status and dims the idle status', () => {
@@ -125,7 +125,7 @@ describe('Footer', () => {
     const droppedElapsed = secondLine(snapshot, visibleWidth(all) - 1)
     expect(droppedElapsed).not.toContain('42s')
     expect(droppedElapsed).toContain('cache 50%')
-    expect(droppedElapsed).toContain('reasoning standard')
+    expect(droppedElapsed).toContain('work details Standard')
     expect(droppedElapsed).toContain('cards collapsed')
     expect(droppedElapsed).toContain('running')
 
@@ -145,13 +145,13 @@ describe('Footer', () => {
     expect(droppedContext).not.toContain('ctx')
     expect(droppedContext).toContain('cards collapsed')
     expect(droppedContext).toContain('running')
-    expect(droppedContext).toContain('reasoning standard')
+    expect(droppedContext).toContain('work details Standard')
     expect(visibleWidth(droppedContext)).toBeLessThanOrEqual(visibleWidth(droppedTokens) - 1)
 
     const droppedCards = secondLine(snapshot, visibleWidth(droppedContext) - 1)
     expect(droppedCards).not.toContain('cards')
     expect(droppedCards).toContain('running')
-    expect(droppedCards).toContain('reasoning standard')
+    expect(droppedCards).toContain('work details Standard')
     expect(droppedCards).toContain('workspace-write')
     expect(visibleWidth(droppedCards)).toBeLessThanOrEqual(visibleWidth(droppedContext) - 1)
   })
@@ -169,7 +169,7 @@ describe('Footer', () => {
 
     expect(dropped).toContain('deepseek/deepseek-chat')
     expect(dropped).toContain('high')
-    expect(dropped).toContain('reasoning standard')
+    expect(dropped).toContain('work details Standard')
     expect(dropped).toContain('workspace-write')
     expect(dropped).toContain('running')
     expect(dropped).not.toContain('↑')

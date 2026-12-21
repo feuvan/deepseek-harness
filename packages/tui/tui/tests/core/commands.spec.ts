@@ -802,13 +802,13 @@ describe('Composer copy and /queue', () => {
     const reasoning = harness.composer.slashCommands().find(command => command.name === 'reasoning')
 
     expect(reasoning?.argumentHint).toBe('<level>')
-    expect(await reasoning?.getArgumentCompletions?.('det')).toEqual([{ value: 'detailed', label: 'detailed' }])
-    expect(await reasoning?.getArgumentCompletions?.('VERB')).toEqual([{ value: 'verbose', label: 'verbose' }])
+    expect(await reasoning?.getArgumentCompletions?.('det')).toEqual([{ value: 'detailed', label: 'Detailed' }])
+    expect(await reasoning?.getArgumentCompletions?.('VERB')).toEqual([{ value: 'verbose', label: 'Verbose' }])
     expect(await reasoning?.getArgumentCompletions?.('')).toEqual([
-      { value: 'compact', label: 'compact' },
-      { value: 'standard', label: 'standard' },
-      { value: 'detailed', label: 'detailed' },
-      { value: 'verbose', label: 'verbose' },
+      { value: 'compact', label: 'Compact' },
+      { value: 'standard', label: 'Standard' },
+      { value: 'detailed', label: 'Detailed' },
+      { value: 'verbose', label: 'Verbose' },
     ])
     expect(await reasoning?.getArgumentCompletions?.('zzz')).toEqual([])
   })

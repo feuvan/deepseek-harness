@@ -6246,6 +6246,12 @@ export interface Config {
   previewLines: number
   /** Transcript blocks kept attached before older history pages back in at the top. */
   windowBlocks: number
+  /** How much work detail the transcript shows for tool calls and reasoning. */
+  transcriptView: TranscriptViewMode
+  /** When a completed Turn folds its work details. */
+  collapseTiming: CollapseTiming
+  /** Which Assistant replies remain visible when a completed Turn folds. */
+  foldedReplies: FoldedReplies
   /** Prefix for the terminal title; the Session title is shown before it. */
   title: string
   /**
@@ -6264,6 +6270,15 @@ export interface Config {
   /** Renderer ownership: inline keeps history in the terminal scrollback. */
   screen: ScreenMode
 }
+
+/** One work-details presentation mode. */
+export type TranscriptViewMode = typeof TRANSCRIPT_VIEW_MODES[number]
+
+/** When a completed Turn returns to its historical presentation. */
+export type CollapseTiming = typeof COLLAPSE_TIMINGS[number]
+
+/** Which Assistant replies stay visible while a completed Turn folds its process. */
+export type FoldedReplies = typeof FOLDED_REPLIES[number]
 
 /** Configuration value an operator may set: an explicit locale or environment detection. */
 export type LocaleConfig = Locale | 'auto'

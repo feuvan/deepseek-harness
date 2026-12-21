@@ -70,6 +70,9 @@ const DISPLAY: ConfigDisplayState = {
   animation: false,
   previewLines: 10,
   windowBlocks: 200,
+  transcriptView: 'standard',
+  collapseTiming: 'completion',
+  foldedReplies: 'all',
   title: 'Test Terminal',
   locale: 'auto',
   busyEnter: 'queue',
@@ -106,7 +109,6 @@ function recordingActions(overrides: Partial<ConfigPanelActions> = {}): ActionRe
     setTeamMode: (enabled: boolean) => { calls.push(`setTeamMode:${String(enabled)}`) },
     setPermission: (value: string) => { calls.push(`setPermission:${value}`) },
     toggleCards: () => { calls.push('toggleCards') },
-    toggleReasoning: () => { calls.push('toggleReasoning') },
     setDisplay: (field: string, value: string) => { calls.push(`setDisplay:${field}:${value}`) },
   }, overrides)
   return { actions, calls }
@@ -122,8 +124,6 @@ interface LoaderOptions {
   readonly display?: ConfigDisplayState
   /** Current localized tool-card mode value. */
   readonly cardsMode?: string | undefined
-  /** Current localized reasoning-visibility value. */
-  readonly reasoningLevel?: string | undefined
   /** Agent Teams selection; absent leaves the Team service uncomposed. */
   readonly teamMode?: ConfigTeamMode
   /** Permission catalog to provide; absent leaves the service unprovided. */
@@ -163,7 +163,6 @@ async function loadRows(options: LoaderOptions = {}): Promise<LoadedRows> {
     permission: options.permission,
     display: options.display ?? DISPLAY,
     cardsMode: options.cardsMode,
-    reasoningLevel: options.reasoningLevel,
     persistPermissions: options.persistPermissions,
     ...(options.teamMode === undefined ? {} : { teamMode: options.teamMode }),
     permissionPresets: ctx.get('permissionPresets'),
@@ -192,7 +191,7 @@ function findRow(rows: readonly ConfigRow[], id: string): ConfigRow {
  * @returns the row's action.
  * @throws when the row is read-only.
  */
-function activator(rows: readonly ConfigRow[], id: string): () => ConfigActionOutcome {
+function activator(rows: readonly ConfigRow[], id: string): (nextValue?: string) => ConfigActionOutcome {
   const activate = findRow(rows, id).activate
   if (activate === undefined) throw new Error(`row ${id} is not actionable`)
   return activate
@@ -454,13 +453,31 @@ describe('loadConfigRows', () => {
     expect(findRow(first.rows, 'display.title').value).toBe('Test Terminal')
     expect(findRow(first.rows, 'display.locale').value).toBe('auto')
     expect(findRow(first.rows, 'display.screen').value).toBe('inline')
+    expect(findRow(first.rows, 'display.transcriptView')).toMatchObject({
+      label: copy.workDetails.title,
+      value: copy.workDetails.levels.standard,
+      scope: 'profile',
+      readOnly: false,
+      cycle: ['Compact', 'Standard', 'Detailed', 'Verbose'],
+      description: copy.workDetails.description,
+    })
+    expect(findRow(first.rows, 'display.collapseTiming')).toMatchObject({
+      label: copy.workDetails.collapse.title,
+      value: copy.workDetails.collapse.levels.completion,
+      cycle: ['On completion', 'On next message'],
+      description: copy.workDetails.collapse.description,
+    })
+    expect(findRow(first.rows, 'display.foldedReplies')).toMatchObject({
+      label: copy.workDetails.foldedReplies.title,
+      value: copy.workDetails.foldedReplies.levels.all,
+      cycle: ['All replies', 'Final answer only'],
+      description: copy.workDetails.foldedReplies.description,
+    })
     expect(findRow(first.rows, 'display.color').description).toBe(copy.config.descriptions.display.color)
     expect(findRow(first.rows, 'display.screen').description).toBe(copy.config.descriptions.display.screen)
     expect(findRow(first.rows, 'display.windowBlocks').description).toBe(copy.config.descriptions.display.windowBlocks)
     expect(findRow(first.rows, 'display.cards').value).toBe('')
-    expect(findRow(first.rows, 'display.reasoning').value).toBe('')
     expect(findRow(first.rows, 'display.cards').description).toBe(copy.config.descriptions.cards)
-    expect(findRow(first.rows, 'display.reasoning').description).toBe(copy.config.descriptions.reasoning)
     expect(findRow(first.rows, 'model.current').description).toBe(copy.config.descriptions.modelCurrent)
     expect(findRow(first.rows, 'model.change').description).toBe(copy.config.descriptions.modelChange)
     expect(findRow(first.rows, 'effort.current').description).toBe(copy.config.descriptions.effortCurrent)
@@ -484,18 +501,33 @@ describe('loadConfigRows', () => {
     expect(findRow(first.rows, 'display.previewLines')).toMatchObject({ prompt: true, readOnly: false })
 
     const second = await loadRows({
-      display: { ...DISPLAY, color: false, animation: true },
+      display: {
+        ...DISPLAY,
+        color: false,
+        animation: true,
+        transcriptView: 'detailed',
+        collapseTiming: 'next-input',
+        foldedReplies: 'final',
+      },
       cardsMode: 'expanded',
-      reasoningLevel: 'detailed',
     })
     expect(findRow(second.rows, 'display.color').value).toBe(copy.config.off)
     expect(findRow(second.rows, 'display.animation').value).toBe(copy.config.on)
     expect(findRow(second.rows, 'display.cards').value).toBe('expanded')
-    expect(findRow(second.rows, 'display.reasoning').value).toBe('detailed')
+    expect(findRow(second.rows, 'display.transcriptView').value).toBe(copy.workDetails.levels.detailed)
+    expect(findRow(second.rows, 'display.collapseTiming').value).toBe(copy.workDetails.collapse.levels['next-input'])
+    expect(findRow(second.rows, 'display.foldedReplies').value).toBe(copy.workDetails.foldedReplies.levels.final)
 
     await activator(first.rows, 'display.cards')()
-    await activator(first.rows, 'display.reasoning')()
-    expect(first.calls).toEqual(['toggleCards', 'toggleReasoning'])
+    await activator(first.rows, 'display.transcriptView')('detailed')
+    await activator(first.rows, 'display.collapseTiming')('next-input')
+    await activator(first.rows, 'display.foldedReplies')('final')
+    expect(first.calls).toEqual([
+      'toggleCards',
+      'setDisplay:transcriptView:detailed',
+      'setDisplay:collapseTiming:next-input',
+      'setDisplay:foldedReplies:final',
+    ])
   })
 
   it('lists the permission catalog with the current preset marked', async () => {

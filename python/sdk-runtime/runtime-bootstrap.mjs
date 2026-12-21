@@ -75,6 +75,19 @@ const aclRunner = process.platform === 'win32'
   ? fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-sandbox-windows-acl/runner'))
   : undefined
 
+/**
+ * Resolve the standalone Node and pnpm from one prepared primary runtime.
+ * @param root - primary runtime directory.
+ * @returns the package-manager invocation, or undefined when that payload carries no Node/pnpm.
+ */
+async function primaryPackageManager(root) {
+  const { resolvePrimaryRuntime } = await import('@deepseek-ai/dsh-tool-workspace-dependencies')
+  const { node, pnpm } = await resolvePrimaryRuntime(root)
+  if (node === undefined || pnpm === undefined) return undefined
+  return { command: node, args: [pnpm],
+    env: { PATH: `${dirname(node)}${delimiter}${process.env.PATH ?? ''}` } }
+}
+
 const resource = process.env.DSH_RUNTIME_DOWNLOAD
 if (resource !== undefined) {
   Reflect.deleteProperty(process.env, 'DSH_RUNTIME_DOWNLOAD')
@@ -96,11 +109,17 @@ if (resource !== undefined) {
   let packageManager
   const primary = process.env.DSH_PRIMARY_RUNTIME
   if (primary !== undefined && primary !== '') {
-    const { resolvePrimaryRuntime } = await import('@deepseek-ai/dsh-tool-workspace-dependencies')
-    const { node, pnpm } = await resolvePrimaryRuntime(primary)
-    if (node !== undefined && pnpm !== undefined) {
-      packageManager = { command: node, args: [pnpm],
-        env: { PATH: `${dirname(node)}${delimiter}${process.env.PATH ?? ''}` } }
+    packageManager = await primaryPackageManager(primary)
+  } else if (primary === undefined) {
+    // Desktop, Web, and TUI profiles share the Harness home; reuse its installed primary runtime when present.
+    const { resolveDshHome } = await import('@deepseek-ai/dsh-home-paths')
+    const shared = join(resolveDshHome(), 'dsh-runtimes', 'dsh-primary-runtime')
+    if (existsSync(join(shared, 'runtime.json'))) {
+      try {
+        packageManager = await primaryPackageManager(shared)
+      } catch {
+        // A discovered shared payload is optional; fall back to the PATH pnpm behavior on invalid or incomplete payloads.
+      }
     }
   }
   const { runCli } = await import('@deepseek-ai/dsh/lib/bin.js')

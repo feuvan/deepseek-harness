@@ -349,21 +349,118 @@ const en = {
     /** Usage hint for an unknown mode argument. */
     available: (values: string): string => `Available card modes: ${values}`,
   },
-  /** Reasoning-visibility labels. */
-  reasoning: {
-    /** Heading for the reasoning chooser and status row. */
-    title: 'Reasoning visibility',
-    /** Localized level names, keyed by level id. */
+  /** Work-details presentation preference labels. */
+  workDetails: {
+    /** Heading for the chooser, status row, and configuration row. */
+    title: 'Work details',
+    /** One-sentence configuration row meaning. */
+    description: 'Choose how much detail to show for tool calls',
+    /** Localized mode names, keyed by mode id. */
     levels: {
-      compact: 'compact',
-      standard: 'standard',
-      detailed: 'detailed',
-      verbose: 'verbose',
+      compact: 'Compact',
+      standard: 'Standard',
+      detailed: 'Detailed',
+      verbose: 'Verbose',
     },
-    /** Footer segment naming the current level. */
-    label: (level: string): string => `reasoning ${level}`,
-    /** Usage hint for an unknown level argument. */
-    available: (values: string): string => `Available visibility levels: ${values}`,
+    /** Footer segment naming the current mode. */
+    label: (level: string): string => `work details ${level}`,
+    /** Usage hint for an unknown mode argument. */
+    available: (values: string): string => `Available work details modes: ${values}`,
+    /** Collapse-timing preference labels. */
+    collapse: {
+      /** Configuration row label. */
+      title: 'When to collapse work details',
+      /** One-sentence configuration row meaning. */
+      description: 'Choose when to automatically collapse work details',
+      /** Localized timing names, keyed by timing id. */
+      levels: {
+        completion: 'On completion',
+        'next-input': 'On next message',
+      },
+    },
+    /** Folded-reply preference labels. */
+    foldedReplies: {
+      /** Configuration row label. */
+      title: 'Replies after collapse',
+      /** One-sentence configuration row meaning. */
+      description: 'Choose which assistant replies stay visible when work details collapse',
+      /** Localized reply names, keyed by choice id. */
+      levels: {
+        all: 'All replies',
+        final: 'Final answer only',
+      },
+    },
+  },
+  /** Transcript process-group and completed-turn labels. */
+  transcript: {
+    /** Running label before any counted work category exists. */
+    thinking: 'Analyzing the request',
+    /** Running label after work categories were counted. */
+    thinkingNext: (title: string): string => `${title}, thinking about the next step`,
+    /** Join two closed category labels. */
+    joinTwo: (first?: string, second?: string): string => `${first ?? ''} and ${second ?? ''}`,
+    /** Continuation form of a category label after the first category. */
+    continuation: (label?: string): string => {
+      const text = label ?? ''
+      return text.charAt(0).toLowerCase() + text.slice(1)
+    },
+    /** Separator between three or more closed category labels. */
+    comma: ', ',
+    /** Suffix when more than three categories were counted. */
+    more: (title: string): string => `${title}, etc.`,
+    /** Separator between a running group title and its live detail. */
+    separator: ' · ',
+    /** Completed-turn label when no elapsed duration is available. */
+    worked: 'Completed',
+    /** Prefix for a completed turn with an elapsed duration. */
+    took: 'Completed in ',
+    /** Completed-turn label for a failed turn. */
+    failed: 'Failed',
+    /** Completed-turn label for a stopped turn. */
+    stopped: 'Stopped',
+    /** Format one elapsed duration from its hour, minute, and second parts. */
+    duration: (hours: number, minutes: number, seconds: number): string => {
+      const parts: string[] = []
+      if (hours > 0) parts.push(`${String(hours)}h`)
+      if (hours > 0 || minutes > 0) parts.push(`${String(minutes)}m`)
+      parts.push(`${String(seconds)}s`)
+      return parts.join(' ')
+    },
+    /** Running group labels by activity category. */
+    running: {
+      read: 'Reading files',
+      readImage: 'Reading images',
+      search: 'Searching code',
+      write: 'Writing files',
+      edit: 'Editing files',
+      commands: 'Running commands',
+      code: 'Running code',
+      webSearch: 'Searching the web',
+      webFetch: 'Visiting web pages',
+      subagents: 'Coordinating subagents',
+      plan: 'Updating the plan',
+      questions: 'Waiting for your action',
+      tools: 'Calling tools',
+      context: 'Analyzing the request',
+    },
+    /** Closed group labels by activity category. */
+    done: {
+      thinking: 'Analysis completed',
+      read: 'Read files',
+      readImage: 'Read images',
+      search: 'Searched code',
+      write: 'Wrote files',
+      edit: 'Edited files',
+      commands: 'Ran commands',
+      code: 'Ran code',
+      webSearch: 'Searched the web',
+      webFetch: 'Visited web pages',
+      subagents: 'Coordinated subagents',
+      plan: 'Updated the plan',
+      questions: 'Asked questions',
+      tools: 'Called tools',
+      context: 'Injected context',
+    },
   },
   /** Bottom-dock completion labels. */
   completion: {
@@ -450,7 +547,7 @@ const en = {
     effort: 'Show or set the reasoning effort',
     permission: 'Show or switch the permission preset',
     clear: 'Clear the rendered transcript',
-    reasoning: 'Cycle or set the reasoning visibility',
+    reasoning: 'Cycle or set the work details mode',
     cards: 'Cycle or set the tool-card visibility',
     redraw: 'Repaint the screen',
     exit: 'Close the terminal',
@@ -489,9 +586,9 @@ const en = {
       '  Esc Esc            open /rewind when idle with an empty prompt',
       '  Alt+Enter/Ctrl+J   insert a newline',
       '  Ctrl+C             cancel a running turn, then exit when idle',
-      '  Ctrl+O             cycle collapsed, expanded, and hidden tool cards',
+      '  Ctrl+O             toggle collapsed and expanded work details',
       '  Ctrl+Enter         steer while running (queue when busy Enter is steer)',
-      '  Ctrl+R             cycle reasoning visibility',
+      '  Ctrl+R             cycle work details mode',
       '  Ctrl+L             repaint',
       '  Ctrl+V             attach an image from the clipboard',
       '  Shift+Tab          cycle permission modes and plan mode',
@@ -517,8 +614,8 @@ const en = {
     preset: 'Agent preset',
     /** Reasoning effort label. */
     effort: 'Effort',
-    /** Reasoning visibility label. */
-    reasoning: 'Reasoning',
+    /** Work-details label. */
+    reasoning: 'Work details',
     /** Tool-card visibility label. */
     cards: 'Tool cards',
     /** Permission preset label. */
@@ -606,7 +703,6 @@ const en = {
       teamMode: 'Coordinate subagents through shared tasks for this Session tree',
       permission: 'Choose what the Agent may do in this workspace',
       cards: 'Cycle collapsed, expanded, and hidden tool cards',
-      reasoning: 'Cycle compact, standard, detailed, and verbose reasoning',
       display: {
         color: 'Emit ANSI styling',
         animation: 'Animate the running status sweep and elapsed clock',
@@ -629,8 +725,6 @@ const en = {
     teamMode: 'Use Agent Teams',
     /** Label for the tool-card density action. */
     toolCards: 'Tool cards',
-    /** Label for the reasoning-visibility action. */
-    reasoning: 'Reasoning',
     /** Shown when the filter matches no row. */
     noMatches: 'no matches',
     /** Label for an empty catalog. */
@@ -889,6 +983,8 @@ const en = {
     unavailable: 'Plugin management is not composed in this terminal.',
     /** Operation failure. */
     failed: (message: string): string => `Plugin change failed: ${message}`,
+    /** Package operation failure when no package manager is available. */
+    pnpmMissing: 'pnpm was not found. Install DeepSeek Harness for the shared desktop/web/tui runtime, or add pnpm to PATH.',
     /** Usage for an unknown argument. */
     usage: 'Usage: /plugin [session|global|add <spec>|remove <name>|enable <name>|disable <name>]',
     /** Key hint. */
@@ -1125,7 +1221,7 @@ export const chinese: Copy = {
     effort: '显示或设置推理强度',
     permission: '显示或切换权限预设',
     clear: '清空已渲染的 transcript',
-    reasoning: '循环或设置推理显示级别',
+    reasoning: '循环或设置工作步骤展示',
     cards: '循环或设置工具卡可见性',
     redraw: '重绘屏幕',
     exit: '关闭终端',
@@ -1157,9 +1253,9 @@ export const chinese: Copy = {
       '  Esc Esc            空闲且输入框为空时打开 /rewind 回退对话',
       '  Alt+Enter/Ctrl+J   插入换行',
       '  Ctrl+C             取消运行中的轮次，空闲时退出',
-      '  Ctrl+O             在折叠、展开与隐藏工具卡之间循环',
+      '  Ctrl+O             在折叠与展开工作步骤之间切换',
       '  Ctrl+Enter         运行中插话（busy Enter 为插话时改为排队）',
-      '  Ctrl+R             循环推理显示级别',
+      '  Ctrl+R             循环工作步骤展示模式',
       '  Ctrl+L             重绘',
       '  Ctrl+V             从剪贴板附加图片',
       '  Shift+Tab          在权限模式与计划模式之间循环切换',
@@ -1176,7 +1272,7 @@ export const chinese: Copy = {
     model: '模型',
     preset: 'Agent preset',
     effort: '推理强度',
-    reasoning: '推理显示',
+    reasoning: '工作步骤展示',
     cards: '工具卡',
     permissions: '权限',
     state: '状态',
@@ -1244,7 +1340,6 @@ export const chinese: Copy = {
       teamMode: '让本会话树通过共享任务协调子代理',
       permission: '选择 Agent 在此工作区可以做什么',
       cards: '循环折叠、展开与隐藏工具卡',
-      reasoning: '循环 compact、standard、detailed、verbose 推理显示',
       display: {
         color: '输出 ANSI 样式',
         animation: '让运行中状态滚动换色并推进计时',
@@ -1262,7 +1357,6 @@ export const chinese: Copy = {
     changeEffort: '更改推理强度',
     teamMode: '使用智能体团队',
     toolCards: '工具卡',
-    reasoning: '推理显示',
     noMatches: '无匹配项',
     none: '无',
     restartMarker: '重启后生效',
@@ -1464,6 +1558,7 @@ export const chinese: Copy = {
     removed: name => `已移除插件包：${name}`,
     unavailable: '当前终端未组合插件管理服务。',
     failed: message => `插件变更失败：${message}`,
+    pnpmMissing: '没有找到 pnpm。请安装 DeepSeek Harness 以使用 desktop、web、tui 共享运行时，或将 pnpm 加入 PATH。',
     usage: '用法：/plugin [session|global|add <spec>|remove <name>|enable <name>|disable <name>]',
     hint: 'Tab 切换 · ↑/↓ 移动 · Enter 切换 · r 刷新 · Esc 关闭',
   },
@@ -1487,16 +1582,89 @@ export const chinese: Copy = {
     label: (mode: string): string => `工具卡 ${mode}`,
     available: (values: string): string => `可用工具卡模式：${values}`,
   },
-  reasoning: {
-    title: '推理显示',
+  workDetails: {
+    title: '工作步骤展示',
+    description: '选择希望看到多少工具调用细节',
     levels: {
       compact: '简洁',
       standard: '标准',
       detailed: '详细',
       verbose: '完全展开',
     },
-    label: level => `推理 ${level}`,
-    available: values => `可用推理显示级别：${values}`,
+    label: level => `工作步骤 ${level}`,
+    available: values => `可用工作步骤展示模式：${values}`,
+    collapse: {
+      title: '工作步骤收起时机',
+      description: '选择何时自动收起工作步骤',
+      levels: {
+        completion: '回答结束后',
+        'next-input': '下次有新消息时',
+      },
+    },
+    foldedReplies: {
+      title: '收起后显示的回复',
+      description: '工作步骤收起后，保留哪些助手回复',
+      levels: {
+        all: '全部回复',
+        final: '仅最终回答',
+      },
+    },
+  },
+  transcript: {
+    thinking: '正在分析请求',
+    thinkingNext: title => `${title}，正在思考下一步`,
+    joinTwo: (first = '', second = '') => {
+      const shared = first.startsWith('已') && second.startsWith('已')
+      return `${first}并${shared ? second.slice(1) : second}`
+    },
+    continuation: (label = '') => label,
+    comma: '，',
+    more: title => `${title}等`,
+    separator: ' · ',
+    worked: '已完成',
+    took: '已完成，用时 ',
+    failed: '处理失败',
+    stopped: '已停止',
+    duration: (hours, minutes, seconds) => {
+      const parts: string[] = []
+      if (hours > 0) parts.push(`${hours}小时`)
+      if (hours > 0 || minutes > 0) parts.push(`${minutes}分`)
+      parts.push(`${seconds}秒`)
+      return parts.join('')
+    },
+    running: {
+      read: '正在读取文件',
+      readImage: '正在读取图片',
+      search: '正在搜索代码',
+      write: '正在写入文件',
+      edit: '正在编辑文件',
+      commands: '正在运行命令',
+      code: '正在运行代码',
+      webSearch: '正在搜索网页',
+      webFetch: '正在访问网页',
+      subagents: '正在协调子智能体',
+      plan: '正在更新计划',
+      questions: '等待你的操作',
+      tools: '正在调用工具',
+      context: '正在分析请求',
+    },
+    done: {
+      thinking: '已完成分析',
+      read: '已读取文件',
+      readImage: '已读取图片',
+      search: '已搜索代码',
+      write: '已写入文件',
+      edit: '修改了文件',
+      commands: '执行了命令',
+      code: '运行了代码',
+      webSearch: '已搜索网页',
+      webFetch: '已访问网页',
+      subagents: '已协调子智能体',
+      plan: '更新了计划',
+      questions: '向用户提出了问题',
+      tools: '已调用工具',
+      context: '已注入上下文',
+    },
   },
   model: {
     title: '选择模型',

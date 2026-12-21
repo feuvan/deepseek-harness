@@ -11,6 +11,7 @@ async function fixture() {
   const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'win' : process.platform
   const resources = join(root, `${platform}-${process.arch}`)
   const cache = join(root, 'cache')
+  const home = join(root, 'home')
   async function file(path: string, content: string) {
     await mkdir(dirname(path), { recursive: true })
     await writeFile(path, content)
@@ -18,6 +19,20 @@ async function fixture() {
   await file(join(resources, 'downloads.json'), JSON.stringify({ identity: 'a'.repeat(64), office: [], pnpm: {} }))
   await mkdir(dirname(bootstrap), { recursive: true })
   await copyFile(new URL('../python/sdk-runtime/runtime-bootstrap.mjs', import.meta.url), bootstrap)
+  await file(join(root, 'node/node_modules/@deepseek-ai/dsh-home-paths/package.json'), '{"type":"module","exports":"./index.mjs"}')
+  await file(join(root, 'node/node_modules/@deepseek-ai/dsh-home-paths/index.mjs'), `
+    import { homedir } from 'node:os';
+    import { join, resolve } from 'node:path';
+    export function resolveDshHome(configured, env = process.env) {
+      const raw = configured ?? env.DSH_HOME;
+      if (raw === undefined || raw.trim() === '') return join(homedir(), '.dsh');
+      const value = raw.trim();
+      const expanded = value === '~' ? homedir()
+        : value.startsWith('~/') || value.startsWith('~' + String.fromCharCode(92)) ? join(homedir(), value.slice(2))
+          : value;
+      return resolve(expanded);
+    }
+  `)
   await file(join(root, 'node/node_modules/@deepseek-ai/dsh-http-proxy/package.json'), '{"type":"module","exports":"./index.mjs"}')
   await file(join(root, 'node/node_modules/@deepseek-ai/dsh-http-proxy/index.mjs'), 'export async function installProxyFromEnvironment(env) { if (typeof env.get !== "function") throw new Error("missing environment lookup"); return async () => {} }')
   await file(join(root, 'node/node_modules/@deepseek-ai/dsh-sandbox-windows-acl/package.json'), '{"type":"module","exports":{"./runner":"./runner.mjs"}}')
@@ -77,7 +92,7 @@ async function fixture() {
   function run(resource?: string, extra: NodeJS.ProcessEnv = {}, args: string[] = []) {
     const child = spawn(process.execPath, [bootstrap, ...args], {
       env: { ...process.env, DSH_RESOURCE_CACHE: cache, DSH_RUNTIME_DOWNLOAD: resource,
-        DSH_PRIMARY_RUNTIME: undefined, DSH_OFFICE_SIDECAR: undefined, ...extra },
+        DSH_HOME: home, DSH_PRIMARY_RUNTIME: undefined, DSH_OFFICE_SIDECAR: undefined, ...extra },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     let stdout = '', stderr = ''
@@ -93,7 +108,7 @@ async function fixture() {
     })
     return { child, ready, done }
   }
-  return { root, cache, run, file }
+  return { root, cache, home, run, file }
 }
 
 it('supplies downloaded Node and pnpm to profile and CLI package operations without changing the host PATH', async () => {
@@ -111,6 +126,86 @@ it('supplies downloaded Node and pnpm to profile and CLI package operations with
           env: { PATH: `${dirname(node)}${delimiter}` } }, hostPath: '',
       })
     }
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('reuses the shared Harness-home primary runtime when no explicit or cached runtime is selected', async () => {
+  const { root, home, run, file } = await fixture()
+  try {
+    const shared = join(home, 'dsh-runtimes', 'dsh-primary-runtime')
+    await file(join(shared, 'runtime.json'), JSON.stringify({ node: '24.21.0', pnpm: '11.28.5' }))
+    const node = join(shared, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node')
+    const pnpm = join(shared, 'dependencies/pnpm/bin/pnpm.mjs')
+    for (const args of [[], ['plugin', '--profile', 'tui', 'add', 'dsh-purge']]) {
+      const result = await run(undefined, { PATH: '' }, args).done
+      expect(result.code, result.stderr).toBe(0)
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        packageManager: { command: node, args: [pnpm], env: { PATH: `${dirname(node)}${delimiter}` } },
+        hostPath: '',
+      })
+    }
+
+    const tildeHome = join(root, 'tilde-home')
+    const tildeShared = join(tildeHome, '.dsh', 'dsh-runtimes', 'dsh-primary-runtime')
+    await file(join(tildeShared, 'runtime.json'), JSON.stringify({ node: '24.21.0', pnpm: '11.28.5' }))
+    const viaTilde = await run(undefined, {
+      DSH_HOME: '~/.dsh', HOME: tildeHome, USERPROFILE: tildeHome, PATH: '',
+    }).done
+    expect(viaTilde.code, viaTilde.stderr).toBe(0)
+    expect(JSON.parse(viaTilde.stdout)).toMatchObject({ packageManager: {
+      command: join(tildeShared, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
+    } })
+    const viaDefault = await run(undefined, {
+      DSH_HOME: undefined, HOME: tildeHome, USERPROFILE: tildeHome, PATH: '',
+    }).done
+    expect(viaDefault.code, viaDefault.stderr).toBe(0)
+    expect(JSON.parse(viaDefault.stdout)).toMatchObject({ packageManager: {
+      command: join(tildeShared, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
+    } })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('prefers explicit and cached primary runtimes over the shared runtime and honors the empty opt-out', async () => {
+  const { root, cache, home, run, file } = await fixture()
+  try {
+    const shared = join(home, 'dsh-runtimes', 'dsh-primary-runtime')
+    await file(join(shared, 'runtime.json'), JSON.stringify({ node: '24.21.0', pnpm: '11.28.5' }))
+    const disabled = await run(undefined, { DSH_PRIMARY_RUNTIME: '', PATH: '' }).done
+    expect(disabled.code, disabled.stderr).toBe(0)
+    expect(JSON.parse(disabled.stdout)).not.toHaveProperty('packageManager')
+
+    const explicit = join(root, 'replacement')
+    await file(join(explicit, 'runtime.json'), JSON.stringify({ node: '24.9.0', pnpm: '11.0.0' }))
+    const explicitResult = await run(undefined, { DSH_PRIMARY_RUNTIME: explicit, PATH: '' }).done
+    expect(explicitResult.code, explicitResult.stderr).toBe(0)
+    expect(JSON.parse(explicitResult.stdout)).toMatchObject({ packageManager: {
+      command: join(explicit, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
+    } })
+
+    await run('primary').done
+    const cached = join(cache, 'a'.repeat(64), 'primary', 'primary-runtime')
+    await file(join(cached, 'runtime.json'), JSON.stringify({ node: '24.9.0', pnpm: '11.0.0' }))
+    const cachedResult = await run(undefined, { PATH: '' }).done
+    expect(cachedResult.code, cachedResult.stderr).toBe(0)
+    expect(JSON.parse(cachedResult.stdout)).toMatchObject({ packageManager: {
+      command: join(cached, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node'),
+    } })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('falls back from an incomplete or invalid shared runtime without failing startup', async () => {
+  const { root, home, run, file } = await fixture()
+  try {
+    const shared = join(home, 'dsh-runtimes', 'dsh-primary-runtime')
+    await file(join(shared, 'runtime.json'), '{not json')
+    const invalid = await run(undefined, { PATH: '' }).done
+    expect(invalid.code, invalid.stderr).toBe(0)
+    expect(JSON.parse(invalid.stdout)).not.toHaveProperty('packageManager')
+
+    await file(join(shared, 'runtime.json'), JSON.stringify({ node: '24.21.0' }))
+    const withoutPnpm = await run(undefined, { PATH: '' }).done
+    expect(withoutPnpm.code, withoutPnpm.stderr).toBe(0)
+    expect(JSON.parse(withoutPnpm.stdout)).not.toHaveProperty('packageManager')
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 

@@ -40,6 +40,9 @@ kind: "package-reference"
 | `animation` | `true` | 让运行中状态滚动换色并推进计时 |
 | `previewLines` | `10` | 折叠工具卡展示的正文行数 |
 | `windowBlocks` | `200` | 保留渲染的 transcript 块上限 |
+| `transcriptView` | `standard` | 工作步骤展示模式，用于对 transcript 步骤分组与折叠：`compact`、`standard`、`detailed` 或 `verbose` |
+| `collapseTiming` | `completion` | 已完成轮次收起工作步骤的时机：`completion` 或 `next-input` |
+| `foldedReplies` | `all` | 轮次收起后保留可见的助手回复：`all` 或 `final` |
 | `title` | `DeepSeek Harness` | 终端标题后缀；会话标题显示在其前面 |
 | `locale` | `auto` | 界面语言：`en`、`zh`，或 `auto` 依次跟随 `DSH_LOCALE`、`LC_ALL`、`LC_MESSAGES`、`LANG` |
 | `busyEnter` | `queue` | Agent 运行时普通 Enter 的行为：`queue` 排到下一轮，`steer` 插话到当前轮次；Ctrl+Enter 使用相反方式 |
@@ -75,7 +78,7 @@ dsh-tui plugin remove <package>
 dsh-tui plugin why <package>
 ```
 
-与 `dsh plugin` 一样，`pnpm` 必须位于 `PATH` 中。安装或移除插件前请先退出正在运行的终端，避免在活跃进程下修改 profile；重启终端后加载新组合。
+预构建 `dsh-tui` 的插件命令与 `/plugin` 使用 `$DSH_HOME/dsh-runtimes/dsh-primary-runtime` 下的共享 primary runtime，该环境由 desktop、web 与 tui 三个 profile 共享。若尚未安装该运行时，请安装 DeepSeek Harness 或将 `pnpm` 加入 `PATH`。安装或移除插件前请先退出正在运行的终端，避免在活跃进程下修改 profile；重启终端后加载新组合。
 
 ### 账号与额度
 
@@ -83,7 +86,7 @@ dsh-tui plugin why <package>
 
 ### 交互界面
 
-Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，[`@deepseek-ai/dsh-tui-agent-team`](../agent-team/README.zh.md) 插件通过 seam 添加终端视图。Team 模式开启后，一旦会话拥有 teammate 或共享任务，编辑器上方就会出现一行 Team 状态；`/team` 在 dock 中打开只读的 Members / Shared tasks 面板（Tab/←/→ 切换，↑/↓ 与 PgUp/PgDn 移动，Esc 关闭）。该面板读取根会话的 `agentTeam` projection，并与 native 智能体团队面板展示同一套事实：teammate 运行/未运行状态、模型，以及任务状态、可开始/阻塞、owner、依赖、写入范围与警告。Enter 打开选中 teammate 的 transcript，或展开选中任务的完整描述；任务与消息变更仍由 Team 工具和会话完成。`/config` 的模型与推理强度分区提供**使用智能体团队**开关，按根会话保存且默认关闭；subagent 会话与没有 Team 服务的组合不显示该开关，会话运行后再关闭会先请求确认。没有 Team 服务的组合既没有状态行也没有开关，`/team` 会说明 Agent Teams 不可用。Enter 发送空闲提示，Agent 运行时排队到下一轮；Ctrl+Enter 使用相反投递方式，编辑器为空时插话全部排队消息。`/queue <text>` 显式排队，`/queue` 打开队列面板（↑/↓、Enter 插话、`e` 移回编辑器、`x` 删除、Esc 关闭），`/steer <text>` 直接插话。编辑器为空时输入 `!` 进入 `!>` Bash 模式（通过 `ctx.shell` 以完整宿主权限执行，并把 `<user-bash-command>` 结果注入 Agent 上下文），再次输入 `!` 进入 `!!>` 本地 Bash 模式（不加入上下文），空缓冲区按 Backspace 退回上一级，按 Esc 或 Ctrl+C 取消 Bash 编辑或终止正在运行的 Bash 子进程而不打断运行中的 Agent 轮次。编辑器为空时 Esc 中断运行中的轮次；Ctrl+C 关闭活动面板、取消运行中的轮次，或空闲时退出。Ctrl+O 在折叠、展开与隐藏工具卡之间循环，Ctrl+R 独立循环推理可见性，两者都会原地重绘会话并更新页脚与 `/config` 而不追加通知；Ctrl+L 重绘；Ctrl+V 从宿主剪贴板附加图片；Shift+Tab 在权限模式与计划模式之间循环切换；Ctrl+T 推进当前模型的推理强度。PgUp/PgDn 滚动，鼠标滚轮滚动，拖拽选择通过 OSC 52 复制，Ctrl+Shift+F 打开 transcript 搜索。编辑器上方的一条暗色提示行显示 Agent 尚未消费的 steering 与排队消息，终端通过 OSC 9;4 与 OSC 7501 报告活动状态（`idle`、带工具或压缩说明及 `todos` 百分比的 `working`、区分 `permission`/`question`/`auth` 类别与多问题进度的 `blocked`、轮次结束时在用户输入或焦点进入后复位的 `done`/`error`，以及插件贡献的子记录）。
+Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，[`@deepseek-ai/dsh-tui-agent-team`](../agent-team/README.zh.md) 插件通过 seam 添加终端视图。Team 模式开启后，一旦会话拥有 teammate 或共享任务，编辑器上方就会出现一行 Team 状态；`/team` 在 dock 中打开只读的 Members / Shared tasks 面板（Tab/←/→ 切换，↑/↓ 与 PgUp/PgDn 移动，Esc 关闭）。该面板读取根会话的 `agentTeam` projection，并与 native 智能体团队面板展示同一套事实：teammate 运行/未运行状态、模型，以及任务状态、可开始/阻塞、owner、依赖、写入范围与警告。Enter 打开选中 teammate 的 transcript，或展开选中任务的完整描述；任务与消息变更仍由 Team 工具和会话完成。`/config` 的模型与推理强度分区提供**使用智能体团队**开关，按根会话保存且默认关闭；subagent 会话与没有 Team 服务的组合不显示该开关，会话运行后再关闭会先请求确认。没有 Team 服务的组合既没有状态行也没有开关，`/team` 会说明 Agent Teams 不可用。Enter 发送空闲提示，Agent 运行时排队到下一轮；Ctrl+Enter 使用相反投递方式，编辑器为空时插话全部排队消息。`/queue <text>` 显式排队，`/queue` 打开队列面板（↑/↓、Enter 插话、`e` 移回编辑器、`x` 删除、Esc 关闭），`/steer <text>` 直接插话。编辑器为空时输入 `!` 进入 `!>` Bash 模式（通过 `ctx.shell` 以完整宿主权限执行，并把 `<user-bash-command>` 结果注入 Agent 上下文），再次输入 `!` 进入 `!!>` 本地 Bash 模式（不加入上下文），空缓冲区按 Backspace 退回上一级，按 Esc 或 Ctrl+C 取消 Bash 编辑或终止正在运行的 Bash 子进程而不打断运行中的 Agent 轮次。编辑器为空时 Esc 中断运行中的轮次；Ctrl+C 关闭活动面板、取消运行中的轮次，或空闲时退出。Ctrl+O 在按当前工作步骤设置折叠与展开全部过程分组及已完成轮次之间切换（隐藏工具卡仍可通过 `/cards hidden` 设置），Ctrl+R 在四种工作步骤展示模式（`compact`、`standard`、`detailed`、`verbose`，与 Desktop 一致）之间循环，两者都会原地重绘会话并更新页脚与 `/config` 而不追加通知；Ctrl+L 重绘；Ctrl+V 从宿主剪贴板附加图片；Shift+Tab 在权限模式与计划模式之间循环切换；Ctrl+T 推进当前模型的推理强度。PgUp/PgDn 滚动，鼠标滚轮滚动，拖拽选择通过 OSC 52 复制，Ctrl+Shift+F 打开 transcript 搜索。编辑器上方的一条暗色提示行显示 Agent 尚未消费的 steering 与排队消息，终端通过 OSC 9;4 与 OSC 7501 报告活动状态（`idle`、带工具或压缩说明及 `todos` 百分比的 `working`、区分 `permission`/`question`/`auth` 类别与多问题进度的 `blocked`、轮次结束时在用户输入或焦点进入后复位的 `done`/`error`，以及插件贡献的子记录）。
 
 已注册命令（`/compact`、`/goal`、`/plan`、`/permission`、`/skill:...`）通过 `ctx.commands` 派发并渲染其记录结果（处于计划模式时裸 `/plan` 直接切换退出，`/plan on` 与 `/plan off` 显式开关）；终端专属控制（`/help`、`/status`、`/model`、`/preset`、`/new`、`/sessions`、`/resume`、`/rewind`、`/team`、`/effort`、`/permission`、`/queue`、`/steer`、`/btw`、`/config`、`/clear`、`/reasoning`、`/cards`、`/redraw`、`/exit`、`/quit`）由终端自身处理。`/new [prompt]` 刷写并保存当前会话，在同一工作区、模型选择与 Agent preset 下原地开启全新顶层会话，重置对话与临时界面状态，并在传入可选参数时立即发送首条提问。`/rewind [last|#<turn>]`（或空闲空白输入框下双击 `Esc`）在不改动工作区文件的前提下通过 `rewind` 子会话回退对话历史到所选用户轮次之前，并把原提问填回输入框。`/btw <question>` 在编辑器上方的卡片中执行临时只读旁路提问，不打断运行中的轮次也不写入会话日志（裸 `/btw` 重新打开最近回答；`Tab` 展开/折叠；展开后 `↑/↓` 与 `PgUp/PgDn` 滚动；编辑器为空时 `←/→` 切换历史、`Enter` 关闭；`Esc` 取消或关闭），正常退出时还会在恢复后的终端屏幕输出 `dsh tui --resume <id>`（预构建安装为 `dsh-tui --resume <id>`）。
 
@@ -103,7 +106,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 
 插件等待完整应用就绪（`ctx.get('loader')?.await()`），按配置的标识解析活动 Agent，在该 Agent 作用域上安装唯一的模型选择，然后才启动渲染器。历史在订阅 `session/event` 之后通过 `ctx.sessionQuery.observeSession()` 读取，因此实时尾部与回放前缀按序号拼接。终端从不调用已废弃的同步会话读取方法。
 
-持久事件折叠为有序块：用户消息、已定稿助手内容、工具卡、命令结果、压缩标记与轮次结束通知。实时 `agent/assistant-stream` 帧为每次尝试更新一个待定块；同一步骤的持久定稿替换它，因此已提交消息只渲染一次。工具卡用解析后的调用参数、记录的结果内容与 `meta` 调用 `ctx.tools.get(name, agent)?.presentCall/presentResult`；呈现方法缺失或抛错时回退到通用卡片与原始内容。
+持久事件折叠为有序块：用户消息、分离的推理与回复块、工具卡、命令结果、压缩标记与轮次结束通知。实时 `agent/assistant-stream` 帧为每次尝试更新待定推理与回复块；同一步骤的持久定稿替换它们，因此已提交消息只渲染一次。已观测轮次会把相邻推理与工具块分组，按工具类别生成分组标题，并依据 `transcriptView`、`collapseTiming` 与 `foldedReplies` 把已完成工作折叠到时长/状态控件之后；除 `foldedReplies` 为 `final` 外，回复保持可见。工具卡用解析后的调用参数、记录的结果内容与 `meta` 调用 `ctx.tools.get(name, agent)?.presentCall/presentResult`；呈现方法缺失或抛错时回退到通用卡片与原始内容。
 
 问题与审批是其 Agent 作用域 waterfall 上的应答者。所有面板通过串行队列呈现在唯一的底部 dock 中，因此没有浮动 overlay，同一时刻只有一个 surface 拥有输入；带定时等待的问题通过 `ctx.userQuestions.attachWait` 声明占用并显示剩余时间。取消会结算对应的 waterfall，而不是让工具继续等待。
 
@@ -119,7 +122,8 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 | [`src/components/onboarding.ts`](src/components/onboarding.ts) | 全屏账号/API Key/模型设置面板 |
 | [`src/components/account.ts`](src/components/account.ts) | `/account` 账号资料、钱包、重新登录与退出登录 dock |
 | [`src/update-check.ts`](src/update-check.ts) | 后台 Release 检查、安装渠道识别、版本排序与 `/update` notes |
-| [`src/transcript.ts`](src/transcript.ts) | 将持久事件与实时助手帧折叠为有序块 |
+| [`src/transcript.ts`](src/transcript.ts) | 持久事件折叠、实时助手帧、过程分组与轮次折叠 |
+| [`src/presentation.ts`](src/presentation.ts) | 工作步骤展示模式、收起时机、折叠回复与过程摘要 |
 | [`src/components/`](src/components) | 横幅、页脚、编辑器、transcript 块、对话框 |
 | [`src/interactions.ts`](src/interactions.ts) | 在底部 dock 中呈现的问题与审批应答者 |
 | [`src/external-editor.ts`](src/external-editor.ts) | 在 `$VISUAL` / `$EDITOR` 中查看待评审计划 Markdown |
@@ -173,7 +177,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 - **贡献 seam，单一 dock。** 插件可通过 `ctx.terminalUi` 注册紧凑状态行、slash 命令，并打开一个底部 dock 组件；布局、输入路由与单一 dock 所有权仍由终端持有（问题、审批、`/config` 等内建界面共用该槽位）。
 - **默认使用 inline 渲染。** 历史位于终端 scrollback，滚轮滚动与文本选择由终端负责；应用侧的翻页键、回到底部提示与 transcript 搜索仅适用于 `fullscreen` 模式。
 - **Fullscreen 的 transcript 历史按需载入。** `windowBlocks` 限制挂载到滚动视图的块数；在顶部继续 PgUp、滚轮或 Ctrl+Home 会把归档块重新插入当前视口上方，而不是丢弃。
-- **推理显示有四个级别。** `compact`、`standard`、`detailed`、`verbose` 对齐 Desktop 的工作细节模式，决定每个推理块渲染多少行；Ctrl+R 或 `/reasoning [level]` 切换，页脚显示当前级别。Desktop 模式里的其他 transcript 差异（过程分组、折叠时机）在终端没有对应行为。
+- **工作步骤展示对齐 Desktop，但没有指针逐组展开。** `compact`、`standard`、`detailed`、`verbose` 像 Desktop 一样分组并折叠轮次，也支持 `collapseTiming` 与 `foldedReplies`；终端没有逐组点击目标，`Ctrl+O` 在折叠展示与展开全部过程组及轮次之间切换，`verbose` 则平铺展示过程行。
 - **提供两种界面语言。** 终端随附英文与中文；其他语言回退到英文，直到补充相应字典。
 - **Windows 未由随附验收通道验证。** 渲染器使用 pi-tui 的进程终端，但 PTY 验收运行在 POSIX 主机上。
 

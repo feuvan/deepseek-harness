@@ -12,6 +12,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { LocaleConfig } from './locale.ts'
 import type { ProgramStatusMode } from './program-status.ts'
 import type { ScreenMode } from './terminal.ts'
+import {
+  DEFAULT_COLLAPSE_TIMING, DEFAULT_FOLDED_REPLIES, DEFAULT_TRANSCRIPT_VIEW,
+  type CollapseTiming, type FoldedReplies, type TranscriptViewMode,
+} from './presentation.ts'
 import { TuiError } from './error.ts'
 
 /** Delivery mode plain Enter uses while the presented Agent is running. */
@@ -37,6 +41,12 @@ export interface Config {
   previewLines: number
   /** Transcript blocks kept attached before older history pages back in at the top. */
   windowBlocks: number
+  /** How much work detail the transcript shows for tool calls and reasoning. */
+  transcriptView: TranscriptViewMode
+  /** When a completed Turn folds its work details. */
+  collapseTiming: CollapseTiming
+  /** Which Assistant replies remain visible when a completed Turn folds. */
+  foldedReplies: FoldedReplies
   /** Prefix for the terminal title; the Session title is shown before it. */
   title: string
   /**
@@ -71,6 +81,12 @@ export interface ConfigInput {
   readonly previewLines: number | Volatile<number>
   /** Transcript blocks kept attached before older history pages back in at the top. */
   readonly windowBlocks: number | Volatile<number>
+  /** How much work detail the transcript shows for tool calls and reasoning. */
+  readonly transcriptView: TranscriptViewMode | Volatile<TranscriptViewMode>
+  /** When a completed Turn folds its work details. */
+  readonly collapseTiming: CollapseTiming | Volatile<CollapseTiming>
+  /** Which Assistant replies remain visible when a completed Turn folds. */
+  readonly foldedReplies: FoldedReplies | Volatile<FoldedReplies>
   /** Prefix for the terminal title. */
   readonly title: string | Volatile<string>
   /** Configured interface language, with `auto` still unresolved. */
@@ -90,6 +106,9 @@ export const Config = z.object({
   animation: z.boolean().default(true).volatile(),
   previewLines: z.number().step(1).min(1).max(200).default(10).volatile(),
   windowBlocks: z.number().step(1).min(20).max(5000).default(200).volatile(),
+  transcriptView: z.union([z.const('compact'), z.const('standard'), z.const('detailed'), z.const('verbose')]).default(DEFAULT_TRANSCRIPT_VIEW).volatile(),
+  collapseTiming: z.union([z.const('completion'), z.const('next-input')]).default(DEFAULT_COLLAPSE_TIMING).volatile(),
+  foldedReplies: z.union([z.const('all'), z.const('final')]).default(DEFAULT_FOLDED_REPLIES).volatile(),
   title: z.string().default('DeepSeek Harness').volatile(),
   locale: z.union([z.const('en'), z.const('zh'), z.const('auto')]).default('auto').volatile(),
   busyEnter: z.union([z.const('queue'), z.const('steer')]).default('queue').volatile(),
@@ -109,6 +128,12 @@ export interface ResolvedConfig {
   readonly previewLines: number
   /** Transcript blocks kept attached before older history pages back in at the top. */
   readonly windowBlocks: number
+  /** How much work detail the transcript shows for tool calls and reasoning. */
+  readonly transcriptView: TranscriptViewMode
+  /** When a completed Turn folds its work details. */
+  readonly collapseTiming: CollapseTiming
+  /** Which Assistant replies remain visible when a completed Turn folds. */
+  readonly foldedReplies: FoldedReplies
   /** Prefix for the terminal title. */
   readonly title: string
   /** Configured interface language, with `auto` still unresolved. */
@@ -146,6 +171,9 @@ export function resolveConfig(config: ConfigInput): ResolvedConfig {
     animation: readValue(config.animation),
     previewLines: readValue(config.previewLines),
     windowBlocks: readValue(config.windowBlocks),
+    transcriptView: readValue(config.transcriptView),
+    collapseTiming: readValue(config.collapseTiming),
+    foldedReplies: readValue(config.foldedReplies),
     title: readValue(config.title),
     locale: readValue(config.locale),
     busyEnter: readValue(config.busyEnter),

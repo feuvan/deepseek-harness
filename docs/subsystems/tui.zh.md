@@ -18,6 +18,9 @@ kind: "subsystem"
 | `animation` | `true` | 让运行中状态滚动换色并推进计时 |
 | `previewLines` | `10` | 折叠工具卡展示的正文行数 |
 | `windowBlocks` | `200` | 保留渲染的 transcript 块上限 |
+| `transcriptView` | `standard` | 工作步骤展示模式，用于对 transcript 步骤分组与折叠：`compact`、`standard`、`detailed` 或 `verbose` |
+| `collapseTiming` | `completion` | 已完成轮次收起工作步骤的时机：`completion` 或 `next-input` |
+| `foldedReplies` | `all` | 轮次收起后保留可见的助手回复：`all` 或 `final` |
 | `title` | `DeepSeek Harness` | 终端标题后缀 |
 | `locale` | `auto` | 界面语言：`en`、`zh`，或 `auto` 依次跟随 `DSH_LOCALE`、`LC_ALL`、`LC_MESSAGES`、`LANG` |
 | `programStatus` | `auto` | OSC 7501 程序状态上报：`auto` 在终端特性探测确认后发送，`always` 无条件发送，`off` 停用 OSC 7501 |
@@ -41,7 +44,9 @@ kind: "subsystem"
 
 持久事件折叠为有序块：用户消息、已定稿助手内容、工具卡、命令结果、压缩标记与轮次结束通知。只有 append-origin 的 `user/message` 事件进入人类 transcript；模型选择通知以暗淡样式渲染，注入上下文保持模型可见但不进入对话。除 `completed` 之外任何原因结束的轮次都会追加一条指明原因的通知。
 
-实时 `agent/assistant-stream` 帧为每次尝试创建或更新一个待定块。同一轮次与步骤的已提交 `assistant/message` 在其结束帧到达前替换该块，因此响应只渲染一次；被放弃的结束帧移除待定块。
+实时 `agent/assistant-stream` 帧为每次尝试创建或更新待定推理与回复块。同一轮次与步骤的已提交 `assistant/message` 在其结束帧到达前替换这些块，因此响应只渲染一次；被放弃的结束帧移除待定块。
+
+已观测轮次会把相邻推理与工具条目分组，按工具类别生成分组标题，并使用 Desktop 的工作步骤展示模式与偏好把已完成工作折叠到时长或状态控件之后：`standard` 在回答结束后折叠已完成轮次并保留回复可见，`detailed` 让运行中的轮次保持平铺，`verbose` 平铺展示过程行且不折叠，`next-input` 让最近一次交互保持展开直到新的用户输入或空闲提交，`foldedReplies: 'final'` 只保留最终回答可见。出现交错用户输入、失败或停止的轮次保持展开。
 
 工具卡调用 `ctx.tools.get(name, agent)?.presentCall(presentedArguments)` 与 `presentResult(presentedArguments, { content, isError, meta })`。参数按执行器的解析方式解析（空串为 `{}`，非法 JSON 保留原文）。呈现方法缺失、抛错，或返回终端不渲染的结果视图时，回退到通用卡片与模型可见结果内容。卡片正文在收缩模式遵守 `previewLines`，展开模式完整显示，隐藏模式消失。
 
@@ -53,7 +58,7 @@ kind: "subsystem"
 
 助手 Markdown 与 plan review 中的代码围栏通过把 `highlight.js` 的 scope 映射到标准调色板来高亮；未知语言与未标注语言的围栏按纯代码渲染。高亮只输出标准前景色 SGR，因此与其他组件遵守同一套样式策略。
 
-`Ctrl+R`（或 `/reasoning [level]`）在四个推理显示级别（`compact`、`standard`、`detailed`、`verbose`）之间循环，`Ctrl+O`（或 `/cards [mode]`）独立循环三种工具卡模式（`collapsed`、`expanded`、`hidden`）；两者都会重新锚定 inline 表面并触发完整重绘而不追加 transcript 通知，页脚、`/status` 与 `/config` 显示行都会展示这两个当前值。`Ctrl+T` 在当前模型适配器声明的强度循环中前进，并通过选择器写入的同一模型选择记录该选择，从而作用于下一次请求。`/effort` 打开同组强度的带标题选择器，`/effort <level>` 直接应用；当适配器没有声明默认值时，两者都接受 provider 默认哨兵值。命令参数通过同一补全面板补全：`/effort ` 列出模型强度，`/permission ` 列出组合的权限预设及其描述。不带参数的 `/permission` 会打开同组预设的带标题选择器，标记当前生效值，并把所选预设交给已注册的 `/permission` 命令派发，从而由该所有者包保留持久事件与投影更新；两种 `/permission` 形式都会通过 `ctx.settings` 把列在 `catalog().defaultOptions` 中的预设持久化到 `permission.defaultPreset`，而 `Shift+Tab` 仅在当前会话内循环预设。页脚始终在模型名之后显示实际生效的强度，选择中未携带时使用适配器默认值，状态面板与之保持一致。
+`Ctrl+R`（或 `/reasoning [level]`）在四种工作步骤展示模式（`compact`、`standard`、`detailed`、`verbose`）之间循环，`Ctrl+O` 在按当前工作步骤设置折叠与展开全部过程分组及已完成轮次之间切换，而 `/cards [mode]`（`collapsed`、`expanded` 或显式 `hidden`）直接设置工具卡可见性；两个快捷键都会重新锚定 inline 表面并触发完整重绘而不追加 transcript 通知，页脚、`/status` 与 `/config` 显示行都会展示当前值，`/config` 还会通过 settings 服务持久化 `collapseTiming` 与 `foldedReplies`。`Ctrl+T` 在当前模型适配器声明的强度循环中前进，并通过选择器写入的同一模型选择记录该选择，从而作用于下一次请求。`/effort` 打开同组强度的带标题选择器，`/effort <level>` 直接应用；当适配器没有声明默认值时，两者都接受 provider 默认哨兵值。命令参数通过同一补全面板补全：`/effort ` 列出模型强度，`/permission ` 列出组合的权限预设及其描述。不带参数的 `/permission` 会打开同组预设的带标题选择器，标记当前生效值，并把所选预设交给已注册的 `/permission` 命令派发，从而由该所有者包保留持久事件与投影更新；两种 `/permission` 形式都会通过 `ctx.settings` 把列在 `catalog().defaultOptions` 中的预设持久化到 `permission.defaultPreset`，而 `Shift+Tab` 仅在当前会话内循环预设。页脚始终在模型名之后显示实际生效的强度，选择中未携带时使用适配器默认值，状态面板与之保持一致。
 
 ## 编辑器输入与中断
 
@@ -63,7 +68,7 @@ kind: "subsystem"
 
 终端层输入钩子在渲染器之前把每个按键交给当前 dock surface：面板占用 dock 时，翻页键滚动面板而不是 transcript，下方编辑器也不会被编辑。只有补全窗口打开时未处理的字符才会落回编辑器，用于继续输入过滤。
 
-`/config` 在这个 dock 中打开按 tab 组织的配置面板，数据来自实时服务而不是静态配置文件：每个分类一个 tab，Tab/←/→ 切换，↑/↓ 与 PageUp/PageDown 滚动当前 tab，Enter 激活，Esc 关闭。模型与强度行激活已有的选择器与选择面板；权限行通过已注册的 `/permission` 命令写入本会话预设，并通过 settings 服务把可作为默认值的预设持久化到 `permission.defaultPreset`；实验性行读取 `ctx.pluginManager.listBundles()`，只切换随附的可选组合包，并通过 profile HMR 应用；显示行通过 settings 服务编辑 profile 的 volatile 终端字段；切换、循环与行内输入产生的已提交 volatile 更新无需重启终端即可生效，`screen` 渲染模式保持只读。写入从不绕过归属服务，失败会直接显示而不是盲目重试。
+`/config` 在这个 dock 中打开按 tab 组织的配置面板，数据来自实时服务而不是静态配置文件：每个分类一个 tab，Tab/←/→ 切换，↑/↓ 与 PageUp/PageDown 滚动当前 tab，Enter 激活，Esc 关闭。模型与强度行激活已有的选择器与选择面板；权限行通过已注册的 `/permission` 命令写入本会话预设，并通过 settings 服务把可作为默认值的预设持久化到 `permission.defaultPreset`；实验性行读取 `ctx.pluginManager.listBundles()`，只切换随附的可选组合包，并通过 profile HMR 应用；显示行通过 settings 服务编辑 profile 的 volatile 终端字段，包括工作步骤展示、收起时机与折叠回复偏好；切换、循环与行内输入产生的已提交 volatile 更新无需重启终端即可生效，`screen` 渲染模式保持只读。写入从不绕过归属服务，失败会直接显示而不是盲目重试。
 
 终端也会在 transcript 之外报告自身状态：工作运行期间通过 OSC 9;4 报告进度（`ProcessTerminal` 确认支持 OSC 7501 后抑制冗余保活定时器），并通过 OSC 7501 rev 0.4 报告程序状态（根记录 `app=dsh`：带工具或压缩说明及 `todos` 百分比的 `working`；区分 `permission`、带批量进度的 `question` 与 `auth` 的 `blocked`；实时轮次结束时持续到键鼠输入或焦点进入 `CSI I` 确认、并在焦点离开 `CSI O` 期间保留的 `done`/`error`；其他情况为 `idle`；外加最多保留 63 条 LRU 子记录的插件贡献状态）。正常退出发送 `state=clear`，致命错误退出则保留根记录 `state=error`。界面文案提供中英文；`locale` 显式选择字典，`auto` 跟随启动环境，页脚、面板、通知、帮助与诊断会一起切换。`/terminal` 报告终端模拟器、TERM、复用器/SSH 状态、渲染模式、键盘协议、焦点、OSC 7501 能力协商与活动记录计数、transcript 保留规模与收到的滚轮事件。fullscreen 模式启用鼠标上报，滚轮可滚动应用自管视口，拖拽选择通过 OSC 52 复制，滚动视图显示跳到末尾指示，且 `Ctrl+Shift+F` 打开 transcript 搜索；inline 模式则将滚轮与文本选择留给终端。
 

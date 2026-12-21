@@ -216,7 +216,7 @@ describe('TerminalTranscript.append assistant messages', () => {
       { type: 'reasoning', text: 'More' },
     ]))
 
-    expect(transcript.renderedBlocks()).toEqual(['AssistantBlock', 'AssistantBlock', 'AssistantBlock'])
+    expect(transcript.renderedBlocks()).toEqual(['AssistantBlock', 'ReasoningBlock', 'ReasoningBlock', 'AssistantBlock'])
     expect(renderedText(transcript)).toContain('Answer')
     expect(renderedText(transcript)).toContain('Thinking')
     expect(renderedText(transcript)).toContain('Both')
@@ -474,7 +474,7 @@ describe('TerminalTranscript.live', () => {
     expect(transcript.renderedBlocks()).toEqual([])
   })
 
-  it('streams text and reasoning into one block', () => {
+  it('streams text and reasoning into separate blocks', () => {
     const { transcript } = transcriptHarness()
     bindAgent(transcript)
 
@@ -484,7 +484,7 @@ describe('TerminalTranscript.live', () => {
     transcript.live(chunkFrame('attempt-1', { type: 'reasoning-delta', index: 2, text: 'pondering' }))
     transcript.live(chunkFrame('attempt-1', { type: 'block-start', index: 3, blockType: 'text' }))
 
-    expect(transcript.renderedBlocks()).toEqual(['AssistantBlock'])
+    expect(transcript.renderedBlocks()).toEqual(['ReasoningBlock', 'AssistantBlock'])
     const text = renderedText(transcript)
     expect(text).toContain('Hello world')
     expect(text).toContain('pondering')
@@ -505,12 +505,16 @@ describe('TerminalTranscript.live', () => {
     bindAgent(transcript)
 
     transcript.live(startFrame('committed'))
+    transcript.live(chunkFrame('committed', { type: 'text-delta', index: 0, text: 'kept' }))
     transcript.live(endFrame('committed', false))
     expect(transcript.renderedBlocks()).toEqual(['AssistantBlock'])
 
     transcript.live(startFrame('abandoned', 1, 2))
+    transcript.live(chunkFrame('abandoned', { type: 'text-delta', index: 0, text: 'lost' }))
     transcript.live(endFrame('abandoned', true))
     expect(transcript.renderedBlocks()).toEqual(['AssistantBlock'])
+    expect(renderedText(transcript)).toContain('kept')
+    expect(renderedText(transcript)).not.toContain('lost')
   })
 
   it('replaces a superseded attempt for the same step', () => {
@@ -622,6 +626,7 @@ describe('Transcript clear, cards, reasoning, and notices', () => {
     const { transcript } = transcriptHarness({ windowBlocks: 1 })
     bindAgent(transcript)
     transcript.live(startFrame('abandoned'))
+    transcript.live(chunkFrame('abandoned', { type: 'text-delta', index: 0, text: 'temporary' }))
     transcript.append(userMessage(0, 'kept block'))
     expect(transcript.hasOlder()).toBe(true)
 
@@ -717,7 +722,7 @@ describe('Transcript clear, cards, reasoning, and notices', () => {
     expect(requestRender).toHaveBeenCalledTimes(2)
   })
 
-  it('defaults to the standard level and re-renders existing blocks on a level change', () => {
+  it('defaults to Standard work details and re-renders reasoning previews on a mode change', () => {
     const { transcript, requestRender } = transcriptHarness()
     const reasoning = ['thought one', 'thought two', 'thought three', 'thought four', 'thought five', 'thought six'].join('\n')
     transcript.append(assistantMessage(0, 1, 1, [
@@ -726,27 +731,26 @@ describe('Transcript clear, cards, reasoning, and notices', () => {
     ]))
     transcript.notice('plain notice')
 
-    expect(transcript.reasoningLevel()).toBe('standard')
-    expect(renderedText(transcript)).toContain('thought four')
-    expect(renderedText(transcript)).not.toContain('thought five')
-    expect(renderedText(transcript)).toContain(copy.notice.hiddenLines(2))
-
-    transcript.setReasoningLevel('verbose')
-    expect(transcript.reasoningLevel()).toBe('verbose')
-    expect(renderedText(transcript)).toContain('thought six')
-    expect(renderedText(transcript)).not.toContain(copy.notice.hiddenLines(1))
-
-    transcript.setReasoningLevel('compact')
+    expect(transcript.transcriptView()).toBe('standard')
     expect(renderedText(transcript)).toContain('thought one')
     expect(renderedText(transcript)).not.toContain('thought two')
     expect(renderedText(transcript)).toContain(copy.notice.hiddenLines(5))
+
+    transcript.setTranscriptView('verbose')
+    expect(transcript.transcriptView()).toBe('verbose')
+    expect(renderedText(transcript)).toContain('thought six')
+    expect(renderedText(transcript)).not.toContain(copy.notice.hiddenLines(5))
+
+    transcript.setTranscriptView('compact')
+    expect(renderedText(transcript)).not.toContain('thought one')
+    expect(renderedText(transcript)).not.toContain(copy.notice.hiddenLines(5))
     expect(renderedText(transcript)).toContain('plain notice')
-    expect(requestRender).toHaveBeenCalledTimes(4)
+    expect(requestRender).toHaveBeenCalledTimes(5)
   })
 
-  it('applies the current level to appended messages and live frames', () => {
+  it('applies the current work-details mode to appended messages and live frames', () => {
     const { transcript } = transcriptHarness()
-    transcript.setReasoningLevel('compact')
+    transcript.setTranscriptView('standard')
     bindAgent(transcript)
 
     transcript.append(assistantMessage(0, 1, 1, [
@@ -755,12 +759,17 @@ describe('Transcript clear, cards, reasoning, and notices', () => {
     transcript.live(startFrame('attempt-2'))
     transcript.live(chunkFrame('attempt-2', { type: 'reasoning-delta', index: 0, text: 'live one\nlive two' }))
 
-    const text = renderedText(transcript)
+    let text = renderedText(transcript)
     expect(text).toContain('settled one')
     expect(text).not.toContain('settled two')
     expect(text).toContain('live one')
     expect(text).not.toContain('live two')
     expect(text).toContain(copy.notice.hiddenLines(1))
+
+    transcript.setTranscriptView('compact')
+    text = renderedText(transcript)
+    expect(text).not.toContain('settled one')
+    expect(text).not.toContain('live one')
   })
 
   it('appends terminal-only notices with an explicit tone', () => {

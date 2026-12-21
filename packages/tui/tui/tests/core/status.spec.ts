@@ -70,7 +70,7 @@ describe('StatusModel', () => {
       model: 'starting',
       effort: undefined,
       effortImplicit: false,
-      reasoning: copy.reasoning.label('standard'),
+      reasoning: copy.workDetails.label(copy.workDetails.levels.standard),
       cards: copy.cards.label('collapsed'),
       inputTokens: 0,
       outputTokens: 0,
@@ -148,7 +148,7 @@ describe('StatusModel', () => {
       model: 'test-model',
       effort: 'high',
       effortImplicit: false,
-      reasoning: copy.reasoning.label('standard'),
+      reasoning: copy.workDetails.label(copy.workDetails.levels.standard),
       cards: copy.cards.label('collapsed'),
       inputTokens: 400,
       outputTokens: 20,
@@ -238,7 +238,7 @@ describe('StatusModel', () => {
     expect(model.snapshot().contextPercent).toBeUndefined()
   })
 
-  it('reports the active reasoning level and card mode from their readers', async () => {
+  it('reports the active work-details mode and card mode from their readers', async () => {
     const harness = await statusHarness()
     const { model } = statusModel({
       ctx: harness.ctx,
@@ -248,7 +248,7 @@ describe('StatusModel', () => {
       cards: () => 'expanded',
     })
 
-    expect(model.snapshot().reasoning).toBe(copy.reasoning.label('verbose'))
+    expect(model.snapshot().reasoning).toBe(copy.workDetails.label(copy.workDetails.levels.verbose))
     expect(model.snapshot().cards).toBe(copy.cards.label('expanded'))
   })
 

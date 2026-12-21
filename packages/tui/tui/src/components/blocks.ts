@@ -180,21 +180,105 @@ export class UserMessageBlock implements Component {
   }
 }
 
-/** One streamed or settled assistant response block. */
-export class AssistantBlock implements Component {
+/** One streamed or settled assistant reasoning block. */
+export class ReasoningBlock implements Component {
   private text = ''
-  private reasoning = ''
-  private reasoningPreview = 4
-  private markdownDirty = false
+  private previewLines = 1
   private linesCache: { width: number; lines: string[] } | undefined
   private readonly context: BlockContext
-  private readonly markdown: Markdown
 
   /**
    * @param context - render values.
    */
   constructor(context: BlockContext) {
     this.context = context
+  }
+
+  /**
+   * Replace the reasoning text.
+   * @param text - complete current reasoning.
+   */
+  setText(text: string): void {
+    this.text = text
+    this.linesCache = undefined
+  }
+
+  /**
+   * Set how many reasoning lines this block previews.
+   * @param lines - line budget; zero hides the block and `Infinity` shows the complete text.
+   */
+  setPreviewLines(lines: number): void {
+    this.previewLines = lines
+    this.linesCache = undefined
+  }
+
+  /**
+   * Whether this block currently holds any reasoning text.
+   * @returns whether text exists.
+   */
+  isEmpty(): boolean {
+    return this.text === ''
+  }
+
+  /**
+   * First non-empty reasoning line for a live group title.
+   * @returns normalized first line, or undefined when blank.
+   */
+  firstLine(): string | undefined {
+    for (const raw of this.text.split('\n')) {
+      const line = raw.replace(/\s+/g, ' ').trim()
+      if (line !== '') return line
+    }
+    return undefined
+  }
+
+  /**
+   * Render the dim reasoning preview.
+   * @param width - available terminal columns.
+   * @returns the styled lines; empty when hidden or blank.
+   */
+  render(width: number): string[] {
+    const cached = this.linesCache
+    if (cached !== undefined && cached.width === width) return cached.lines
+    if (this.previewLines <= 0 || this.text === '') {
+      this.linesCache = { width, lines: [] }
+      return []
+    }
+    const palette = this.context.palette
+    const reasoningWidth = Math.max(1, width - 2)
+    const collector: BodyCollector = {
+      visible: [],
+      visibleLimit: this.previewLines,
+      maxCount: Number.MAX_SAFE_INTEGER,
+      count: 0,
+    }
+    collectWrappedPlain(this.text, reasoningWidth, collector)
+    const lines: string[] = []
+    for (const line of collector.visible) lines.push(`  ${palette.dim(palette.italic(line))}`)
+    if (collector.visible.length < collector.count) {
+      lines.push(palette.dim(`  ${copy.notice.hiddenLines(collector.count - collector.visible.length)}`))
+    }
+    this.linesCache = { width, lines }
+    return lines
+  }
+
+  /** Drop cached renderer state after a theme change. */
+  invalidate(): void {
+    this.linesCache = undefined
+  }
+}
+
+/** One streamed or settled assistant response block. */
+export class AssistantBlock implements Component {
+  private text = ''
+  private markdownDirty = false
+  private linesCache: { width: number; lines: string[] } | undefined
+  private readonly markdown: Markdown
+
+  /**
+   * @param context - render values.
+   */
+  constructor(context: BlockContext) {
     this.markdown = new Markdown('', 1, 0, context.markdown)
   }
 
@@ -209,33 +293,15 @@ export class AssistantBlock implements Component {
   }
 
   /**
-   * Replace the reasoning text.
-   * @param text - complete current reasoning.
-   */
-  setReasoning(text: string): void {
-    this.reasoning = text
-    this.linesCache = undefined
-  }
-
-  /**
-   * Set how many reasoning lines this block previews.
-   * @param lines - line budget; `Infinity` shows the complete block.
-   */
-  setReasoningPreview(lines: number): void {
-    this.reasoningPreview = lines
-    this.linesCache = undefined
-  }
-
-  /**
    * Whether this block currently holds any visible or hidden content.
    * @returns whether any content exists.
    */
   isEmpty(): boolean {
-    return this.text === '' && this.reasoning === ''
+    return this.text === ''
   }
 
   /**
-   * Render reasoning and response content.
+   * Render response content.
    * @param width - available terminal columns.
    * @returns the styled lines.
    */
@@ -246,24 +312,7 @@ export class AssistantBlock implements Component {
       this.markdown.setText(displayText(this.text))
       this.markdownDirty = false
     }
-    const lines: string[] = []
-    if (this.reasoningPreview > 0 && this.reasoning !== '') {
-      const palette = this.context.palette
-      const reasoningWidth = Math.max(1, width - 2)
-      const collector: BodyCollector = {
-        visible: [],
-        visibleLimit: this.reasoningPreview,
-        maxCount: Number.MAX_SAFE_INTEGER,
-        count: 0,
-      }
-      collectWrappedPlain(this.reasoning, reasoningWidth, collector)
-      for (const line of collector.visible) lines.push(`  ${palette.dim(palette.italic(line))}`)
-      if (collector.visible.length < collector.count) {
-        lines.push(palette.dim(`  ${copy.notice.hiddenLines(collector.count - collector.visible.length)}`))
-      }
-      lines.push('')
-    }
-    lines.push(...this.markdown.render(width))
+    const lines = [...this.markdown.render(width)]
     this.linesCache = { width, lines }
     return lines
   }
@@ -364,6 +413,49 @@ export class CommandBlock implements Component {
     this.linesCache = undefined
   }
 }
+
+/** One completed-Turn duration or status control line. */
+export class TurnControlBlock implements Component {
+  private readonly label: string
+  private readonly expanded: boolean | undefined
+  private readonly context: BlockContext
+  private linesCache: { width: number; lines: string[] } | undefined
+
+  /**
+   * @param label - localized duration or status label.
+   * @param expanded - current disclosure state, or undefined when the Turn cannot fold.
+   * @param context - render values.
+   */
+  constructor(label: string, expanded: boolean | undefined, context: BlockContext) {
+    this.label = label
+    this.expanded = expanded
+    this.context = context
+  }
+
+  /**
+   * Render the Turn control line.
+   * @param width - available terminal columns.
+   * @returns the styled line.
+   */
+  render(width: number): string[] {
+    const cached = this.linesCache
+    if (cached !== undefined && cached.width === width) return cached.lines
+    let marker = '▸ '
+    if (this.expanded === undefined) marker = '  '
+    else if (this.expanded) marker = '▾ '
+    const lines = [this.context.palette.dim(truncateToWidth(`${marker}${displayText(this.label)}`, width))]
+    this.linesCache = { width, lines }
+    return lines
+  }
+
+  /** Drop cached lines when layout or style state changes. */
+  invalidate(): void {
+    this.linesCache = undefined
+  }
+}
+
+/** One process-group summary header line. */
+export class ProcessGroupHeaderBlock extends TurnControlBlock {}
 
 /** One user-initiated `!` or `!!` shell command and its live or settled output. */
 export class UserBashBlock implements Component {
@@ -531,6 +623,27 @@ export class ToolCardBlock implements Component {
   /** Drop the cached render after a global mode change. */
   invalidate(): void {
     this.linesCache = undefined
+  }
+
+  /**
+   * One-line presentation detail for a process group header while the call runs.
+   * @returns the view description, title, or undefined.
+   */
+  detailLabel(): string | undefined {
+    if (this.call?.card === 'terminal') {
+      const description = this.call.description?.trim()
+      if (description !== undefined && description !== '') return description
+    }
+    const title = this.call?.title.trim()
+    return title === undefined || title === '' ? undefined : title
+  }
+
+  /**
+   * Whether the call already settled its result.
+   * @returns whether a result was recorded.
+   */
+  isSettled(): boolean {
+    return this.settled
   }
 
   /**

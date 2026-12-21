@@ -64,7 +64,7 @@ function snapshot(overrides: Partial<FooterSnapshot> = {}): FooterSnapshot {
     model: 'alpha/m-1',
     effort: 'high',
     effortImplicit: false,
-    reasoning: copy.reasoning.label('standard'),
+    reasoning: copy.workDetails.label('standard'),
     cards: copy.cards.label('collapsed'),
     inputTokens: 0,
     outputTokens: 0,
@@ -200,7 +200,6 @@ describe('copy dictionaries', () => {
     expect(copy.config.descriptions.effortChange).toBe('Choose how much reasoning the model shows')
     expect(copy.config.descriptions.permission).toContain('workspace')
     expect(copy.config.descriptions.cards).toContain('Cycle')
-    expect(copy.config.descriptions.reasoning).toContain('compact')
     for (const key of ['color', 'animation', 'previewLines', 'windowBlocks', 'title', 'locale', 'busyEnter', 'programStatus', 'screen'] as const) {
       expect(copy.config.descriptions.display[key].length, key).toBeGreaterThan(0)
     }
@@ -286,23 +285,35 @@ describe('copy dictionaries', () => {
     expect(copy.bash.unavailable).toContain('shell')
   })
 
-  it('formats the bottom-dock and reasoning labels', () => {
+  it('formats the bottom-dock and work-details labels', () => {
     expect(copy.moreRows(1)).toBe('1 more row')
     expect(copy.moreRows(3)).toBe('3 more rows')
-    expect(copy.reasoning.title).toBe('Reasoning visibility')
-    expect(copy.reasoning.label('detailed')).toBe('reasoning detailed')
-    expect(copy.reasoning.available('compact, standard')).toBe('Available visibility levels: compact, standard')
+    expect(copy.workDetails.title).toBe('Work details')
+    expect(copy.workDetails.label('detailed')).toBe('work details detailed')
+    expect(copy.workDetails.available('compact, standard')).toBe('Available work details modes: compact, standard')
+    expect(copy.workDetails.collapse.title).toBe('When to collapse work details')
+    expect(copy.workDetails.collapse.levels.completion).toBe('On completion')
+    expect(copy.workDetails.collapse.levels['next-input']).toBe('On next message')
+    expect(copy.workDetails.foldedReplies.title).toBe('Replies after collapse')
+    expect(copy.workDetails.foldedReplies.levels.all).toBe('All replies')
+    expect(copy.workDetails.foldedReplies.levels.final).toBe('Final answer only')
     expect(copy.completion.title).toBe('Completions')
     expect(copy.completion.hint).toContain('Tab insert')
     expect(copy.config.tabHint).toBe('←/→ group · / search · ↑/↓ move · Esc close')
-    expect(copy.commands.reasoning).toBe('Cycle or set the reasoning visibility')
+    expect(copy.commands.reasoning).toBe('Cycle or set the work details mode')
+    expect(copy.statusPanel.reasoning).toBe('Work details')
   })
 
   it('localizes the new labels in Chinese', () => {
     setCopyLocale('zh')
 
     expect(copy.moreRows(2)).toBe('另外 2 行')
-    expect(copy.reasoning.levels.detailed).toBe('详细')
+    expect(copy.workDetails.title).toBe('工作步骤展示')
+    expect(copy.workDetails.levels.detailed).toBe('详细')
+    expect(copy.workDetails.collapse.title).toBe('工作步骤收起时机')
+    expect(copy.workDetails.collapse.levels.completion).toBe('回答结束后')
+    expect(copy.workDetails.foldedReplies.title).toBe('收起后显示的回复')
+    expect(copy.workDetails.foldedReplies.levels.final).toBe('仅最终回答')
     expect(copy.completion.title).toBe('补全')
     expect(copy.config.tabHint).toBe('←/→ 分组 · / 搜索 · ↑/↓ 移动 · Esc 关闭')
   })

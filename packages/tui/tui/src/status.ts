@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-session-title'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { RUNNING_ANIMATION_INTERVAL_MS } from './animation.ts'
 import { copy } from './copy.ts'
+import { DEFAULT_TRANSCRIPT_VIEW } from './presentation.ts'
 import type { ModelSelectionRef } from './model-selection.ts'
 import type { ResolvedConfig } from './config.ts'
 import type { FooterSnapshot, PlanModeStatus } from './components/footer.ts'
@@ -87,8 +88,8 @@ export interface StatusDeps {
   readonly animation: () => boolean
   /** @returns the effort the next request uses, including an advertised default. */
   readonly effort: () => { readonly level: string | undefined; readonly implicit: boolean }
-  /** @returns the active reasoning-visibility level. */
-  readonly reasoning: () => import('./reasoning.ts').ReasoningVisibility
+  /** @returns the active work-details mode. */
+  readonly reasoning: () => import('./presentation.ts').TranscriptViewMode
   /** @returns the active tool-card visibility mode. */
   readonly cards: () => import('./cards.ts').CardMode
   /** @returns when the running turn started, or undefined while idle. */
@@ -135,7 +136,7 @@ export class StatusModel {
         model: 'starting',
         effort: undefined,
         effortImplicit: false,
-        reasoning: copy.reasoning.label(copy.reasoning.levels['standard']),
+        reasoning: copy.workDetails.label(copy.workDetails.levels[DEFAULT_TRANSCRIPT_VIEW]),
         cards: copy.cards.label(copy.cards.levels['collapsed']),
         inputTokens: 0,
         outputTokens: 0,
@@ -178,7 +179,7 @@ export class StatusModel {
       model: selection.model,
       effort: effort.level,
       effortImplicit: effort.implicit,
-      reasoning: copy.reasoning.label(copy.reasoning.levels[this.deps.reasoning()]),
+      reasoning: copy.workDetails.label(copy.workDetails.levels[this.deps.reasoning()]),
       cards: copy.cards.label(copy.cards.levels[this.deps.cards()]),
       inputTokens,
       outputTokens: usage?.outputTokens ?? 0,

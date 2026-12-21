@@ -6,7 +6,8 @@ import type {
   DiffCallView, FileDiff, GenericCallView, TerminalCallView, ToolResultView,
 } from '@deepseek-ai/dsh-tools'
 import {
-  AssistantBlock, CommandBlock, NoticeBlock, ToolCardBlock, UserMessageBlock,
+  AssistantBlock, CommandBlock, NoticeBlock, ProcessGroupHeaderBlock, ReasoningBlock,
+  ToolCardBlock, TurnControlBlock, UserMessageBlock,
   type BlockContext, type CardMode,
 } from '../../src/components/blocks.ts'
 import { copy } from '../../src/copy.ts'
@@ -125,36 +126,64 @@ describe('UserMessageBlock', () => {
 })
 
 describe('AssistantBlock', () => {
-  it('renders visible reasoning above the response content', () => {
+  it('renders markdown response content', () => {
     const block = new AssistantBlock(context())
-    block.setReasoning('thinking it through')
     block.setText('# Heading\n\nanswer body')
     const lines = visibleLines(block.render(60))
-    const reasoning = lines.findIndex(line => line.includes('thinking it through'))
-    const heading = lines.findIndex(line => line.includes('Heading'))
-    expect(reasoning).toBeGreaterThanOrEqual(0)
-    expect(heading).toBeGreaterThan(reasoning)
+    expect(lines.join('\n')).toContain('Heading')
     expect(lines.join('\n')).toContain('answer body')
     expect(block.isEmpty()).toBe(false)
   })
 
-  it('hides reasoning when the preview budget is zero', () => {
+  it('reports empty only when text is empty', () => {
     const block = new AssistantBlock(context())
-    block.setReasoning('private thoughts')
-    block.setReasoningPreview(0)
+    expect(block.isEmpty()).toBe(true)
+    block.setText('answer')
+    expect(block.isEmpty()).toBe(false)
+    block.setText('')
+    expect(block.isEmpty()).toBe(true)
+  })
 
-    const lines = visibleLines(block.render(60)).join('\n')
-    expect(lines).not.toContain('private thoughts')
+  it('escapes control characters in response content', () => {
+    const block = new AssistantBlock(context())
+    block.setText('answer\u0007')
+    expect(visibleLines(block.render(60)).join('\n')).toContain('answer\\x07')
+  })
+
+  it('drops cached renderer state on invalidate and reuses cached lines at unchanged width', () => {
+    const block = new AssistantBlock(context())
+    block.setText('answer')
+    const first = block.render(40)
+    expect(block.render(40)).toBe(first)
+    expect(block.render(20)).not.toBe(first)
+    block.invalidate()
+    expect(visibleLines(block.render(40)).join('\n')).toContain('answer')
+  })
+})
+
+describe('ReasoningBlock', () => {
+  it('renders dim reasoning lines and exposes the first line', () => {
+    const block = new ReasoningBlock(context())
+    block.setText('thinking it through\nmore')
+    expect(block.firstLine()).toBe('thinking it through')
+    const lines = visibleLines(block.render(60))
+    expect(lines.join('\n')).toContain('thinking it through')
+    expect(block.isEmpty()).toBe(false)
+  })
+
+  it('hides reasoning when the preview budget is zero', () => {
+    const block = new ReasoningBlock(context())
+    block.setText('private thoughts')
+    block.setPreviewLines(0)
+    expect(block.render(60)).toEqual([])
     expect(block.isEmpty()).toBe(false)
   })
 
   it('truncates reasoning to a finite preview budget with a hidden-lines row', () => {
-    const block = new AssistantBlock(context())
-    block.setReasoning(['one', 'two', 'three', 'four', 'five', 'six'].join('\n'))
-    block.setReasoningPreview(2)
-
+    const block = new ReasoningBlock(context())
+    block.setText(['one', 'two', 'three', 'four', 'five', 'six'].join('\n'))
+    block.setPreviewLines(2)
     const lines = visibleLines(block.render(60))
-
     expect(lines.join('\n')).toContain('one')
     expect(lines.join('\n')).toContain('two')
     expect(lines.join('\n')).not.toContain('three')
@@ -163,64 +192,50 @@ describe('AssistantBlock', () => {
 
   it('shows the complete reasoning block for an infinite preview budget', () => {
     const reasoning = Array.from({ length: 12 }, (_, index) => `thought ${String(index)}`).join('\n')
-    const block = new AssistantBlock(context())
-    block.setReasoning(reasoning)
-    block.setReasoningPreview(Number.POSITIVE_INFINITY)
-
+    const block = new ReasoningBlock(context())
+    block.setText(reasoning)
+    block.setPreviewLines(Number.POSITIVE_INFINITY)
     const lines = visibleLines(block.render(60)).join('\n')
-
     expect(lines).toContain('thought 0')
     expect(lines).toContain('thought 11')
     expect(lines).not.toContain(copy.notice.hiddenLines(1))
   })
 
-  it('keeps the reasoning renderer across invalidation', () => {
-    const block = new AssistantBlock(context())
-    block.setReasoning('survives invalidation')
-
+  it('escapes control characters and keeps the text across invalidation', () => {
+    const block = new ReasoningBlock(context())
+    block.setText('reason\u001b[31m')
+    expect(visibleLines(block.render(60)).join('\n')).toContain('reason\\x1b[31m')
     block.invalidate()
-
-    expect(visibleLines(block.render(60)).join('\n')).toContain('survives invalidation')
+    expect(visibleLines(block.render(60)).join('\n')).toContain('reason')
   })
 
-  it('omits the reasoning row when only response content exists', () => {
-    const block = new AssistantBlock(context())
-    block.setText('plain answer')
-    const lines = visibleLines(block.render(60))
-    expect(lines[0]?.trim()).toBe('plain answer')
-    expect(block.isEmpty()).toBe(false)
-  })
-
-  it('reports empty only when both parts are empty', () => {
-    const block = new AssistantBlock(context())
-    expect(block.isEmpty()).toBe(true)
-    block.setReasoning('thought')
-    expect(block.isEmpty()).toBe(false)
-    block.setReasoning('')
-    expect(block.isEmpty()).toBe(true)
-  })
-
-  it('escapes control characters in both parts', () => {
-    const block = new AssistantBlock(context())
-    block.setText('answer\u0007')
-    block.setReasoning('reason\u001b[31m')
-    const visible = visibleLines(block.render(60)).join('\n')
-    expect(visible).toContain('answer\\x07')
-    expect(visible).toContain('reason\\x1b[31m')
-  })
-
-  it('drops cached renderer state on invalidate and reuses cached lines at unchanged width', () => {
-    const block = new AssistantBlock(context())
-    block.setReasoning('thought\n\n中文长推理行 🚀 中文长推理行')
-    block.setReasoningPreview(2)
-    block.setText('answer')
+  it('reuses cached lines at unchanged width', () => {
+    const block = new ReasoningBlock(context())
+    block.setText('thought\n\n中文长推理行 🚀 中文长推理行')
+    block.setPreviewLines(2)
     const first = block.render(16)
     expect(block.render(16)).toBe(first)
     expect(block.render(40)).not.toBe(first)
-    block.invalidate()
-    const visible = visibleLines(block.render(60)).join('\n')
-    expect(visible).toContain('thought')
-    expect(visible).toContain('answer')
+  })
+})
+
+describe('Turn and process headers', () => {
+  it('renders collapsed, expanded, and non-collapsible turn controls', () => {
+    expect(visibleLines(new TurnControlBlock('Completed in 3s', false, context()).render(60)))
+      .toEqual(['▸ Completed in 3s'])
+    expect(visibleLines(new TurnControlBlock('Completed in 3s', true, context()).render(60)))
+      .toEqual(['▾ Completed in 3s'])
+    expect(visibleLines(new TurnControlBlock('Completed', undefined, context()).render(60)))
+      .toEqual(['  Completed'])
+    expect(visibleLines(new TurnControlBlock('bad\u0007', false, context()).render(60)))
+      .toEqual(['▸ bad\\x07'])
+  })
+
+  it('renders collapsed and expanded process group headers', () => {
+    expect(visibleLines(new ProcessGroupHeaderBlock('Read files', false, context()).render(60)))
+      .toEqual(['▸ Read files'])
+    expect(visibleLines(new ProcessGroupHeaderBlock('Read files', true, context()).render(60)))
+      .toEqual(['▾ Read files'])
   })
 })
 
