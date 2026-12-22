@@ -481,7 +481,7 @@ describe('UserBashBlock rendering across card modes', () => {
 
     const liveCollapsed = block.render(80)
     expect(liveCollapsed[0]).toBe('○ $ line1 … · local')
-    expect(liveCollapsed).toContain('  … 2 more lines')
+    expect(liveCollapsed).toContain('  … 2 more lines (Ctrl+O to expand)')
     expect(liveCollapsed).toContain('  3')
     expect(liveCollapsed).toContain('  4')
     // Cached repeat render
@@ -500,7 +500,7 @@ describe('UserBashBlock rendering across card modes', () => {
     expect(settledCollapsed[0]).toBe('● $ line1 … · local')
     expect(settledCollapsed).toContain('  1')
     expect(settledCollapsed).toContain('  2')
-    expect(settledCollapsed).toContain('  … 2 more lines')
+    expect(settledCollapsed).toContain('  … 2 more lines (Ctrl+O to expand)')
     expect(settledCollapsed).toContain('  [exit 2]')
     expect(settledCollapsed).toContain('  [full output: /tmp/spill.txt]')
 

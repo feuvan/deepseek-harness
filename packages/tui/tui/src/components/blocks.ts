@@ -563,7 +563,7 @@ export class UserBashBlock implements Component {
         for (const line of outputLines) lines.push(`  ${palette.dim(line)}`)
       } else if (settled === undefined) {
         const hidden = outputLines.length - this.context.previewLines
-        lines.push(`  ${palette.dim(copy.notice.hiddenLines(hidden))}`)
+        lines.push(`  ${palette.dim(copy.notice.hiddenCardLines(hidden))}`)
         for (const line of outputLines.slice(-this.context.previewLines)) {
           lines.push(`  ${palette.dim(line)}`)
         }
@@ -572,7 +572,7 @@ export class UserBashBlock implements Component {
           lines.push(`  ${palette.dim(line)}`)
         }
         const hidden = outputLines.length - this.context.previewLines
-        lines.push(`  ${palette.dim(copy.notice.hiddenLines(hidden))}`)
+        lines.push(`  ${palette.dim(copy.notice.hiddenCardLines(hidden))}`)
       }
     }
 
@@ -677,7 +677,7 @@ export class ToolCardBlock implements Component {
     if (collector.count === 0) return lines
     for (const line of collector.visible) lines.push(`  ${palette.dim(line)}`)
     if (collector.visible.length < collector.count) {
-      lines.push(`  ${palette.dim(copy.notice.hiddenLines(collector.count - collector.visible.length))}`)
+      lines.push(`  ${palette.dim(copy.notice.hiddenCardLines(collector.count - collector.visible.length))}`)
     }
     return lines
   }

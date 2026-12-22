@@ -106,7 +106,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 
 插件等待完整应用就绪（`ctx.get('loader')?.await()`），按配置的标识解析活动 Agent，在该 Agent 作用域上安装唯一的模型选择，然后才启动渲染器。历史在订阅 `session/event` 之后通过 `ctx.sessionQuery.observeSession()` 读取，因此实时尾部与回放前缀按序号拼接。终端从不调用已废弃的同步会话读取方法。
 
-持久事件折叠为有序块：用户消息、分离的推理与回复块、工具卡、命令结果、压缩标记与轮次结束通知。实时 `agent/assistant-stream` 帧为每次尝试更新待定推理与回复块；同一步骤的持久定稿替换它们，因此已提交消息只渲染一次。已观测轮次会把相邻推理与工具块分组，按工具类别生成分组标题，并依据 `transcriptView`、`collapseTiming` 与 `foldedReplies` 把已完成工作折叠到时长/状态控件之后；除 `foldedReplies` 为 `final` 外，回复保持可见。工具卡用解析后的调用参数、记录的结果内容与 `meta` 调用 `ctx.tools.get(name, agent)?.presentCall/presentResult`；呈现方法缺失或抛错时回退到通用卡片与原始内容。
+持久事件折叠为有序块：用户消息、分离的推理与回复块、工具卡、命令结果、压缩标记与轮次结束通知。实时 `agent/assistant-stream` 帧为每次尝试更新待定推理与回复块；同一步骤的持久定稿替换它们，因此已提交消息只渲染一次。已观测轮次会把相邻推理与工具块分组，按工具类别生成分组标题，并依据 `transcriptView`、`collapseTiming` 与 `foldedReplies` 把已完成工作折叠到时长/状态控件之后；除 `foldedReplies` 为 `final` 外，回复保持可见。工具卡用解析后的调用参数、记录的结果内容与 `meta` 调用 `ctx.tools.get(name, agent)?.presentCall/presentResult`；呈现方法缺失或抛错时回退到通用卡片与原始内容。折叠的工具卡和用户 Bash 卡在隐藏行提示中附带省略行数与 `Ctrl+O 展开`。
 
 问题与审批是其 Agent 作用域 waterfall 上的应答者。所有面板通过串行队列呈现在唯一的底部 dock 中，因此没有浮动 overlay，同一时刻只有一个 surface 拥有输入；带定时等待的问题通过 `ctx.userQuestions.attachWait` 声明占用并显示剩余时间。取消会结算对应的 waterfall，而不是让工具继续等待。
 

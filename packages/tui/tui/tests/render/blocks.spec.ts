@@ -575,14 +575,14 @@ describe('ToolCardBlock card modes and cache', () => {
     expect(lines).toHaveLength(4)
     expect(lines[1]).toBe('  one')
     expect(lines[2]).toBe('  ')
-    expect(lines[3]).toBe(`  ${copy.notice.hiddenLines(4)}`)
+    expect(lines[3]).toBe(`  ${copy.notice.hiddenCardLines(4)}`)
 
     const bashCard = new ToolCardBlock('bash', undefined, context({ previewLines: 1 }))
     bashCard.setResult({ card: 'terminal', output: 'alpha\nbeta\ngamma', exitCode: 2 }, [], false, undefined)
     expect(visibleLines(bashCard.render(40))).toEqual([
       `● ${copy.card.tool} / bash`,
       '  alpha',
-      `  ${copy.notice.hiddenLines(3)}`,
+      `  ${copy.notice.hiddenCardLines(3)}`,
     ])
   })
 
@@ -595,7 +595,7 @@ describe('ToolCardBlock card modes and cache', () => {
   it('uses the singular hidden-line notice for one hidden line', () => {
     const call = genericCall({ content: [textBlock('one\ntwo')] })
     const card = new ToolCardBlock('read', call, context({ previewLines: 1 }))
-    expect(visibleLines(card.render(80)).at(-1)).toBe(`  ${copy.notice.hiddenLines(1)}`)
+    expect(visibleLines(card.render(80)).at(-1)).toBe(`  ${copy.notice.hiddenCardLines(1)}`)
   })
 
   it('shows the whole body in expanded mode', () => {

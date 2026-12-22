@@ -48,7 +48,7 @@ kind: "subsystem"
 
 已观测轮次会把相邻推理与工具条目分组，按工具类别生成分组标题，并使用 Desktop 的工作步骤展示模式与偏好把已完成工作折叠到时长或状态控件之后：`standard` 在回答结束后折叠已完成轮次并保留回复可见，`detailed` 让运行中的轮次保持平铺，`verbose` 平铺展示过程行且不折叠，`next-input` 让最近一次交互保持展开直到新的用户输入或空闲提交，`foldedReplies: 'final'` 只保留最终回答可见。出现交错用户输入、失败或停止的轮次保持展开。
 
-工具卡调用 `ctx.tools.get(name, agent)?.presentCall(presentedArguments)` 与 `presentResult(presentedArguments, { content, isError, meta })`。参数按执行器的解析方式解析（空串为 `{}`，非法 JSON 保留原文）。呈现方法缺失、抛错，或返回终端不渲染的结果视图时，回退到通用卡片与模型可见结果内容。卡片正文在收缩模式遵守 `previewLines`，展开模式完整显示，隐藏模式消失。
+工具卡调用 `ctx.tools.get(name, agent)?.presentCall(presentedArguments)` 与 `presentResult(presentedArguments, { content, isError, meta })`。参数按执行器的解析方式解析（空串为 `{}`，非法 JSON 保留原文）。呈现方法缺失、抛错，或返回终端不渲染的结果视图时，回退到通用卡片与模型可见结果内容。卡片正文在收缩模式遵守 `previewLines`，展开模式完整显示，隐藏模式消失；折叠的工具卡和用户 Bash 卡在隐藏行提示中附带省略行数与 `Ctrl+O 展开`。
 
 ## 编辑器
 

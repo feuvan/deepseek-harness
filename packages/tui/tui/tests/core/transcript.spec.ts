@@ -362,10 +362,10 @@ describe('Transcript tool cards', () => {
     transcript.append(toolCall(0, 1, 1, 'call-1', 'run', '{}'))
     transcript.append(toolResult(1, 1, 1, 'call-1', [{ type: 'text', text: 'raw' }]))
 
-    expect(renderedText(transcript)).toContain(copy.notice.hiddenLines(4))
+    expect(renderedText(transcript)).toContain(copy.notice.hiddenCardLines(4))
     transcript.toggleCards()
     expect(renderedText(transcript)).toContain('e')
-    expect(renderedText(transcript)).not.toContain(copy.notice.hiddenLines(4))
+    expect(renderedText(transcript)).not.toContain(copy.notice.hiddenCardLines(4))
     transcript.toggleCards()
     expect(transcript.component.render(80)).toEqual([])
     transcript.toggleCards()

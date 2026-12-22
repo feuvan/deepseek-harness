@@ -21,7 +21,7 @@ const en = {
   /** Composer copy. */
   composer: {
     /** Placeholder shown while the editor is empty and the agent is idle. */
-    idle: 'Type a message. Enter sends; Ctrl+C cancels or exits.',
+    idle: 'Type a message. Enter sends; Ctrl+C cancels or exits; Esc Esc rewinds.',
     /** Placeholder shown while a turn runs. */
     running: 'Enter queues for the next turn; Ctrl+C cancels the turn.',
     /** Placeholder shown while `!` Bash mode is active (shared with Agent context). */
@@ -29,7 +29,7 @@ const en = {
     /** Placeholder shown while `!!` Bash mode is active (terminal-local only). */
     bashLocal: 'Local bash mode (excluded from context): Enter runs · Backspace steps back · Esc cancels',
     /** Placeholder shown while Plan mode is active and the agent is idle. */
-    planIdle: 'Plan mode (read & design): describe the task · Shift+Tab or /plan leaves',
+    planIdle: 'Plan mode: describe task · Shift+Tab or /plan leaves · Esc Esc rewinds',
     /** Placeholder shown while Plan mode is active and a turn runs. */
     planRunning: 'Plan mode running: Enter queues for the next turn · Ctrl+C cancels',
     /** Placeholder shown while a bottom-dock modal owns keyboard focus. */
@@ -131,8 +131,11 @@ const en = {
     interrupting: 'Interrupting the running turn…',
     /** Notice naming a missing event range in the durable log. */
     gap: (from: number, to: number): string => `Transcript gap: events ${String(from)}..${String(to)} are missing.`,
-    /** Label for a hidden card body. */
+    /** Label for a hidden reasoning preview. */
     hiddenLines: (count: number): string => `… ${count} more ${count === 1 ? 'line' : 'lines'}`,
+    /** Label for a collapsed card body that Ctrl+O expands. */
+    hiddenCardLines: (count: number): string =>
+      `… ${count} more ${count === 1 ? 'line' : 'lines'} (Ctrl+O to expand)`,
   },
   /** Tool card labels. */
   card: {
@@ -1053,11 +1056,11 @@ export const chinese: Copy = {
     title: 'DEEPSEEK HARNESS',
   },
   composer: {
-    idle: '输入消息。Enter 发送；Ctrl+C 取消或退出。',
+    idle: '输入消息。Enter 发送；Ctrl+C 取消或退出；Esc Esc 打开 /rewind。',
     running: 'Enter 排队到下一轮；Ctrl+C 取消当前轮次。',
     bashContext: 'Bash 模式（结果加入上下文）：Enter 执行 · ! 切为仅本地 · Esc 取消',
     bashLocal: '本地 Bash 模式（不加入上下文）：Enter 执行 · Backspace 返回上一级 · Esc 取消',
-    planIdle: '计划模式（先规划后执行）：描述任务以生成计划 · Shift+Tab 或 /plan 退出',
+    planIdle: '计划模式：描述任务 · Shift+Tab 或 /plan 退出 · Esc Esc 打开 /rewind',
     planRunning: '计划模式运行中：Enter 排队到下一轮 · Ctrl+C 取消当前轮次',
     modalActive: '请在下方浮层完成操作（Esc 返回）。',
     scrollToEnd: '↓ 回到底部 · esc',
@@ -1112,6 +1115,7 @@ export const chinese: Copy = {
     interrupting: '正在中断运行中的轮次…',
     gap: (from, to) => `Transcript 事件缺口：${String(from)}..${String(to)} 缺失。`,
     hiddenLines: count => `… 另外 ${String(count)} 行`,
+    hiddenCardLines: count => `… 另外 ${String(count)} 行（Ctrl+O 展开）`,
   },
   card: {
     tool: '工具',
