@@ -9,7 +9,7 @@ import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
-import { TerminalApp } from '../../src/lifecycle.ts'
+import { DOUBLE_ESCAPE_WINDOW_MS, TerminalApp } from '../../src/lifecycle.ts'
 import { SESSION_HANDOFF_SERVICE } from '../../src/handoff.ts'
 import type { SessionHandoff } from '../../src/handoff.ts'
 import { SESSION_NEW_SERVICE } from '../../src/new-session.ts'
@@ -3535,6 +3535,151 @@ describe('TerminalApp Esc interrupt', () => {
   })
 })
 
+describe('TerminalApp double-Esc draft clear', () => {
+  it('clears a non-empty composer only after two Escapes', async () => {
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+    const editor = editorOf(harness.app)
+    editor.setText('first line\nsecond line')
+
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('first line\nsecond line')
+
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('')
+    expect(harness.agent.cancels).toEqual([])
+  })
+
+  it('clears while a turn runs without interrupting it, then interrupts from the empty composer', async () => {
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+    harness.agent.setStatus('running')
+    const editor = editorOf(harness.app)
+    editor.setText('follow-up draft')
+
+    harness.terminal.headless.press('\u001b')
+    harness.terminal.headless.press('\u001b')
+
+    expect(editor.getText()).toBe('')
+    expect(harness.agent.cancels).toEqual([])
+
+    harness.terminal.headless.press('\u001b')
+    expect(harness.agent.cancels).toEqual(['user'])
+  })
+
+  it('requires the same action inside the window and resets on other keys', async () => {
+    let now = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+    const editor = editorOf(harness.app)
+    editor.setText('draft')
+
+    harness.terminal.headless.press('\u001b')
+    now += DOUBLE_ESCAPE_WINDOW_MS + 1
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('draft')
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('')
+
+    editor.setText('again')
+    harness.terminal.headless.press('\u001b')
+    harness.terminal.headless.press('x')
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('againx')
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('')
+  })
+
+  it('does not combine an armed rewind with a later clear or the reverse', async () => {
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+    const editor = editorOf(harness.app)
+
+    harness.terminal.headless.press('\u001b')
+    expect(harness.transcriptText()).not.toContain(copy.rewind.unavailable)
+
+    editor.setText('draft')
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('draft')
+    expect(harness.transcriptText()).not.toContain(copy.rewind.unavailable)
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('')
+    expect(harness.transcriptText()).not.toContain(copy.rewind.unavailable)
+
+    harness.terminal.headless.press('\u001b')
+    harness.terminal.headless.press('\u001b')
+    await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.rewind.unavailable) })
+  })
+
+  it('stages clipboard images as draft content and clears them with the draft', async () => {
+    const clipboard = clipboardServices()
+    const harness = await lifecycleHarness({ services: clipboard.services, llm: clipboard.llm })
+    harness.start()
+    await harness.awaitStarted()
+    vi.mocked(readClipboardImage).mockResolvedValue(clipboardImage())
+    const editor = editorOf(harness.app)
+    const pending = (): ContentBlock[] => privateValue(harness.app, 'pendingImages') as ContentBlock[]
+
+    harness.terminal.headless.press('\x16')
+    await vi.waitFor(() => { expect(pending()).toHaveLength(1) })
+    editor.setText('caption')
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('caption')
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('')
+    expect(pending()).toEqual([])
+
+    harness.agent.setStatus('running')
+    harness.terminal.headless.press('\x16')
+    await vi.waitFor(() => { expect(pending()).toHaveLength(1) })
+    harness.terminal.headless.press('\u001b')
+    expect(pending()).toHaveLength(1)
+    harness.terminal.headless.press('\u001b')
+    expect(pending()).toEqual([])
+    expect(harness.agent.cancels).toEqual([])
+    harness.terminal.headless.press('\u001b')
+    expect(harness.agent.cancels).toEqual(['user'])
+  })
+
+  it('keeps the cleared draft recoverable with the editor undo key', async () => {
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+    const editor = editorOf(harness.app)
+    editor.setText('recover me')
+
+    harness.terminal.headless.press('\u001b')
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('')
+
+    harness.terminal.headless.press('\x1f')
+    expect(editor.getText()).toBe('recover me')
+  })
+
+  it('leaves Escape to an open completion menu before clearing', async () => {
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+    const editor = editorOf(harness.app)
+    harness.terminal.headless.press('/')
+    await waitForDock(harness, copy.completion.title)
+
+    harness.terminal.headless.press('\u001b')
+    expect(bottomOf(harness.app).active).toBe(false)
+    expect(editor.getText()).toBe('/')
+
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('/')
+    harness.terminal.headless.press('\u001b')
+    expect(editor.getText()).toBe('')
+  })
+})
+
 describe('TerminalApp /queue', () => {
   it('queues the expanded prompt for the next turn', async () => {
     const mentions = mentionServices()
@@ -6914,6 +7059,7 @@ describe('TerminalApp transcript scrollback', () => {
       '  PgUp/PgDn          scroll the transcript (fullscreen mode pages older history in)',
     )
     expect(lines).toContain('  Esc                interrupt; in fullscreen mode it first returns to the transcript bottom')
+    expect(lines).toContain('  Esc Esc            clear the prompt, or open /rewind when idle with an empty prompt')
   })
 
   it('does not anchor the viewport when archived blocks render no lines', async () => {

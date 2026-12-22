@@ -731,4 +731,23 @@ describe('TerminalApp /rewind and double-Esc integration', () => {
     expect(noTeamSvc.teamUpdates).toEqual([])
     expect(emittedDuringObserve).toBe(true)
   })
+
+  it('clears a non-empty composer on double-Esc without rewinding, then opens /rewind from the empty prompt', async () => {
+    const h = await startRewindApp()
+    const editor = Reflect.get(h.app, 'editor') as { getText(): string }
+    appendCompletedTurn(h.session, 1, 'first question', 'first answer')
+    for (const character of 'draft text') h.headless.press(character)
+    expect(editor.getText()).toBe('draft text')
+
+    h.headless.press('\u001b')
+    h.headless.press('\u001b')
+    expect(editor.getText()).toBe('')
+    await Promise.resolve()
+    expect((await screenLines(h.headless)).join('\n')).not.toContain(copy.rewind.title)
+    expect(h.requests).toEqual([])
+
+    h.headless.press('\u001b')
+    h.headless.press('\u001b')
+    await waitForScreen(h.headless, copy.rewind.title)
+  })
 })

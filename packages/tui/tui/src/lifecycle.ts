@@ -105,8 +105,11 @@ import {
   type RewindCheckpoint,
 } from './rewind.ts'
 
-/** Maximum gap in milliseconds between two idle empty-composer `Esc` presses to open `/rewind`. */
+/** Maximum gap in milliseconds between two `Esc` presses that clear the draft or open `/rewind`. */
 export const DOUBLE_ESCAPE_WINDOW_MS = 500
+
+/** Double-Escape actions sharing {@link DOUBLE_ESCAPE_WINDOW_MS}. */
+type DoubleEscapeAction = 'clear' | 'rewind'
 
 /** The subset of SettingsForms the terminal display rows use. */
 interface SettingsService {
@@ -188,7 +191,7 @@ export class TerminalApp {
   private selection: ModelSelectionRef | undefined
   private animation: ReturnType<typeof setInterval> | undefined
   private lastSeq = -1
-  private lastIdleEscAt = 0
+  private lastDoubleEsc: { readonly action: DoubleEscapeAction; readonly at: number } | undefined
   private wheelEvents = 0
   private lastWheelAt: number | undefined
   private terminalFocused: boolean | undefined
@@ -1343,10 +1346,10 @@ export class TerminalApp {
     this.disposers.push(tui.addInputListener((data: string) => {
       this.acknowledgeInput(data)
       if (data !== '\x1b[I' && data !== '\x1b[O' && !matchesKey(data, 'escape')) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
       }
       if (this.onboarding !== undefined) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
         this.onboarding.handleInput(data)
         this.tui?.requestRender()
         return { consume: true }
@@ -1356,23 +1359,23 @@ export class TerminalApp {
         return { consume: true }
       }
       if (this.dockOverlay !== undefined) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
         this.dockOverlay.handleInput(data)
         this.tui?.requestRender()
         return { consume: true }
       }
       if (this.configPanel !== undefined) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
         this.configPanel.handleInput(data)
         this.tui?.requestRender()
         return { consume: true }
       }
       if (this.bottomList?.handleInput(data) === true) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
         return { consume: true }
       }
       if (this.completion?.handleInput(data) === true) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
         return { consume: true }
       }
       if ((this.editor?.getText() ?? '') === '') {
@@ -1394,19 +1397,19 @@ export class TerminalApp {
         }
       }
       if (matchesKey(data, 'escape') && this.activeBash !== undefined) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
         this.activeBash.cancel()
         return { consume: true }
       }
       if (matchesKey(data, 'escape') && this.bashMode !== null) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
         this.cancelBashMode()
         return { consume: true }
       }
       if (!this.modal.hasActive()) {
         const composerEmpty = (this.editor?.getText() ?? '') === '' && this.bashMode === null
         if (this.btwCard?.handleKey(data, composerEmpty) === true) {
-          this.lastIdleEscAt = 0
+          this.lastDoubleEsc = undefined
           return { consume: true }
         }
       }
@@ -1425,30 +1428,22 @@ export class TerminalApp {
         return { consume: true }
       }
       if (matchesKey(data, 'escape') && this.terminal?.isFollowingEnd() === false) {
-        this.lastIdleEscAt = 0
+        this.lastDoubleEsc = undefined
         this.terminal.scrollToBottom()
         this.tui?.requestRender()
         return { consume: true }
       }
-      if (matchesKey(data, 'escape') && this.editor?.getText() === '' && this.agent?.status === 'running' && !this.modal.hasActive()) {
-        this.lastIdleEscAt = 0
-        this.interruptTurn()
-        return { consume: true }
-      }
-      if (
-        matchesKey(data, 'escape')
-        && (this.editor?.getText() ?? '') === ''
-        && this.bashMode === null
-        && this.agent?.status !== 'running'
-        && !this.modal.hasActive()
-      ) {
-        const now = Date.now()
-        if (this.lastIdleEscAt > 0 && now - this.lastIdleEscAt <= DOUBLE_ESCAPE_WINDOW_MS) {
-          this.lastIdleEscAt = 0
-          void this.rewindCommand(undefined)
-        } else {
-          this.lastIdleEscAt = now
+      if (matchesKey(data, 'escape') && !this.modal.hasActive()) {
+        if (this.composerHasContent()) {
+          if (this.pressDoubleEscape('clear')) this.clearComposerDraft()
+          return { consume: true }
         }
+        if (this.agent?.status === 'running') {
+          this.lastDoubleEsc = undefined
+          this.interruptTurn()
+          return { consume: true }
+        }
+        if (this.pressDoubleEscape('rewind')) void this.rewindCommand(undefined)
         return { consume: true }
       }
       if (matchesKey(data, 'ctrl+o')) {
@@ -1780,6 +1775,34 @@ export class TerminalApp {
     this.transcript?.notice(copy.notice.interrupting)
     agent.cancel({ kind: 'user' })
     this.tui?.requestRender()
+  }
+
+  /** Whether the composer holds editor text or a staged clipboard image. */
+  private composerHasContent(): boolean {
+    return (this.editor?.getText() ?? '') !== '' || this.pendingImages.length > 0
+  }
+
+  /** Empty the editor and drop staged clipboard images without leaving the composer. */
+  private clearComposerDraft(): void {
+    this.editor?.setText('')
+    this.pendingImages = []
+    this.tui?.requestRender()
+  }
+
+  /**
+   * Record one Escape press for a double-Escape action.
+   * @param action - action this press arms or completes.
+   * @returns whether this press completes the same action within the window.
+   */
+  private pressDoubleEscape(action: DoubleEscapeAction): boolean {
+    const now = Date.now()
+    const previous = this.lastDoubleEsc
+    if (previous?.action === action && now - previous.at <= DOUBLE_ESCAPE_WINDOW_MS) {
+      this.lastDoubleEsc = undefined
+      return true
+    }
+    this.lastDoubleEsc = { action, at: now }
+    return false
   }
 
   /**
@@ -2354,7 +2377,7 @@ export class TerminalApp {
       if (carryTeamEnabled === true) {
         await (this.ctx.get('agentTeams') as TeamModeService | undefined)?.setEnabled(nextAgent, true)
       }
-      this.lastIdleEscAt = 0
+      this.lastDoubleEsc = undefined
       this.unseenTurnOutcome = undefined
       this.pendingImages = []
       this.closeQueuePanel()
@@ -2419,7 +2442,7 @@ export class TerminalApp {
       })
       /* v8 ignore next -- terminal teardown during an in-flight switch stops UI updates */
       if (this.disposed) return
-      this.lastIdleEscAt = 0
+      this.lastDoubleEsc = undefined
       this.unseenTurnOutcome = undefined
       this.pendingImages = []
       this.completion?.close()
