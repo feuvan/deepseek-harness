@@ -139,7 +139,8 @@ The palette is one table of standard 16-color SGR pairs; `color: false` returns 
 | [`src/autocomplete.ts`](src/autocomplete.ts) | `/` command and `@` mention completion |
 | [`src/mentions.ts`](src/mentions.ts) | Image mention expansion and attachment admission |
 | [`src/highlight.ts`](src/highlight.ts) | Fenced-code highlighting over the standard palette |
-| [`src/clipboard.ts`](src/clipboard.ts) | Clipboard image reading and media-type detection |
+| [`src/clipboard.ts`](src/clipboard.ts) | Clipboard file and image reading plus media-type detection |
+| [`src/pasted-files.ts`](src/pasted-files.ts) | Pasted and dropped path parsing, image attachment, and `@path` reference formatting |
 | [`src/locale.ts`](src/locale.ts) | Interface-locale resolution |
 | [`src/program-status.ts`](src/program-status.ts) | OSC 7501 rev 0.4 codec, capability reply parser, deduplication, and multi-record LRU coordinator |
 | [`src/components/pending.ts`](src/components/pending.ts) | Pending steering and queued-input strip |
@@ -172,7 +173,7 @@ No direct effect; the composed model route and prompt owner decide every request
 
 - **Agent Teams view is read-only, like the native panel.** The teammate transcript is a viewer and the task board has no mutation controls; creating/updating tasks and messaging stay in the Team tools and the conversation, and the `/config` switch only saves the root Session's mode. Opening a teammate as the main Session remains a Web/Desktop workflow.
 - **Presets come from the bundle.** The terminal itself only reads and switches the composed preset registry; the shipped `@deepseek-ai/dsh-tui-app` bundle declares the five built-in presets and defaults to `standard`.
-- **No clipboard image paste and no inline image rendering.** Images are attached by naming them with an `@` mention; an attached or received image block renders as a labeled placeholder rather than pixels. PTC mode is not selected by the shipped bundle.
+- **No inline image rendering.** Clipboard images and image files reported as copied files by the platform clipboard helper or pasted as terminal paths attach through the attachment store, while other files and directories become `@path` references; images can also be attached by naming them with an `@` mention. An attached or received image block renders as a labeled placeholder rather than pixels. PTC mode is not selected by the shipped bundle.
 - **Resume needs a launcher handoff.** `/sessions` and `/resume` replace the process through the app shell's `terminalSessionHandoff`; a composition without it lists Sessions but cannot switch and directs the user to the command line. The chooser shows logged titles, workspaces, and presets, not per-turn outcomes or full-text search.
 - **Contribution seam, one dock.** A plugin can register compact strips and slash commands and open one bottom-dock component through `ctx.terminalUi`; the terminal still owns layout, input routing, and the single-dock ownership (questions, approvals, `/config`, and the other built-ins use the same slot).
 - **Inline is the default renderer.** History lives in the terminal scrollback and the terminal owns wheel scrolling and selection; app-side paging keys, the back-to-bottom indicator, and transcript search apply to `fullscreen` mode only.

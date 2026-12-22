@@ -32,7 +32,8 @@ import { Footer } from './components/footer.ts'
 import { ModelSelectorPanel, loadTuiModelCatalog, nextEffort, type TuiModelCatalog, type TuiModelRow } from './model-selector.ts'
 import { TerminalAutocompleteProvider } from './autocomplete.ts'
 import { expandPromptMentions } from './mentions.ts'
-import { readClipboardImage } from './clipboard.ts'
+import { readClipboard, type ClipboardRead } from './clipboard.ts'
+import { parsePastedPaths, resolvePastedFiles } from './pasted-files.ts'
 import {
   nextTranscriptView, parseCollapseTiming, parseFoldedReplies, parseTranscriptView, TRANSCRIPT_VIEW_MODES,
 } from './presentation.ts'
@@ -1413,6 +1414,14 @@ export class TerminalApp {
           return { consume: true }
         }
       }
+      if (this.bashMode === null && !this.modal.hasActive()) {
+        const intent = this.filePasteIntent(data)
+        if (intent !== undefined) {
+          if (intent.kind === 'clipboard') void this.pasteFromClipboard()
+          else void this.applyPastedFiles(intent.paths, intent.raw)
+          return { consume: true }
+        }
+      }
       if (matchesKey(data, 'ctrl+enter')) {
         if (this.bashMode !== null) {
           this.editor?.onSubmit?.(this.editor.getText())
@@ -1459,7 +1468,7 @@ export class TerminalApp {
         return { consume: true }
       }
       if (matchesKey(data, 'ctrl+v')) {
-        void this.attachClipboardImage()
+        void this.pasteFromClipboard()
         return { consume: true }
       }
       if (matchesKey(data, 'shift+tab')) {
@@ -3502,17 +3511,53 @@ export class TerminalApp {
     return { content: [...expanded.content, ...pending], notices: expanded.notices }
   }
 
+  /**
+   * Recognize a bracketed terminal paste or raw drag/drop path chunk that may
+   * carry clipboard media or filesystem paths.
+   * @param data - one terminal input sequence.
+   * @returns clipboard media or candidate paths, or undefined for ordinary input.
+   */
+  private filePasteIntent(data: string):
+    | { readonly kind: 'clipboard' }
+    | { readonly kind: 'paths'; readonly paths: readonly string[]; readonly raw: string }
+    | undefined {
+    const start = '\x1b[200~'
+    const end = '\x1b[201~'
+    if (data.startsWith(start) && data.endsWith(end)) {
+      const content = data.slice(start.length, -end.length)
+      if (content === '') return { kind: 'clipboard' }
+      const paths = parsePastedPaths(content)
+      return paths === undefined ? undefined : { kind: 'paths', paths, raw: data }
+    }
+    if (data.length <= 2 || data.startsWith('\x1b') || /[\u0000-\u001f\u007f]/u.test(data)) return undefined
+    const paths = parsePastedPaths(data)
+    return paths === undefined ? undefined : { kind: 'paths', paths, raw: data }
+  }
+
+  /** Read the host clipboard and attach its files or image. */
+  private async pasteFromClipboard(): Promise<void> {
+    const read = await readClipboard()
+    switch (read.kind) {
+      case 'files':
+        await this.applyPastedFiles(read.paths)
+        return
+      case 'image':
+        await this.admitClipboardImage(read)
+        return
+      case 'unavailable':
+        this.transcript?.notice(copy.clipboard.unavailable)
+        return
+      case 'none':
+        this.transcript?.notice(copy.clipboard.unsupported)
+        return
+      case 'failed':
+        this.transcript?.notice(copy.clipboard.readFailed(read.message))
+        return
+    }
+  }
+
   /** Admit one clipboard image and hold it for the next submitted prompt. */
-  private async attachClipboardImage(): Promise<void> {
-    const read = await readClipboardImage()
-    if (read.kind === 'unavailable' || read.kind === 'none') {
-      this.transcript?.notice(copy.clipboard.unsupported)
-      return
-    }
-    if (read.kind === 'failed') {
-      this.transcript?.notice(copy.clipboard.failed(read.message))
-      return
-    }
+  private async admitClipboardImage(read: Extract<ClipboardRead, { readonly kind: 'image' }>): Promise<void> {
     const route = this.selection?.current
     if (route !== undefined) {
       const info = await this.ctx.llm.resolveModelInfo(route.provider, route.model)
@@ -3542,6 +3587,47 @@ export class TerminalApp {
     } catch (error: unknown) {
       this.transcript?.notice(copy.clipboard.failed(error instanceof Error ? error.message : String(error)))
     }
+  }
+
+  /**
+   * Resolve pasted or dropped paths into attachments and `@path` references;
+   * a path-like paste that matches no file is inserted as ordinary text.
+   * @param paths - candidate paths.
+   * @param fallbackRaw - original input to paste when no path exists.
+   */
+  private async applyPastedFiles(paths: readonly string[], fallbackRaw?: string): Promise<void> {
+    const result = await resolvePastedFiles({
+      ctx: this.ctx,
+      cwd: () => this.status?.snapshot().cwd ?? this.agent?.session.header.cwd ?? process.cwd(),
+      route: () => {
+        const current = this.selection?.current
+        return current === undefined ? undefined : { provider: current.provider, model: current.model }
+      },
+      pendingImageCount: this.pendingImages.length,
+    }, paths)
+    if (fallbackRaw !== undefined && result.matched === 0) {
+      this.editor?.handleInput(fallbackRaw)
+      this.tui?.requestRender()
+      return
+    }
+    for (const image of result.images) this.pendingImages.push(image.block)
+    if (result.references.length > 0) this.insertReferences(result.references)
+    for (const notice of result.notices) this.transcript?.notice(notice)
+    for (const image of result.images) this.transcript?.notice(copy.clipboard.attached(image.name))
+    this.tui?.requestRender()
+  }
+
+  /** Insert `@path` references at the composer cursor with token separation. */
+  private insertReferences(tokens: readonly string[]): void {
+    const editor = this.editor
+    if (editor === undefined) return
+    const { line, col } = editor.getCursor()
+    const lineText = editor.getText().split('\n')[line] ?? ''
+    const before = lineText.slice(0, col)
+    const after = lineText.slice(col)
+    const prefix = before !== '' && !/\s$/u.test(before) ? ' ' : ''
+    const suffix = after === '' || !/^\s/u.test(after) ? ' ' : ''
+    editor.insertTextAtCursor(`${prefix}${tokens.join(' ')}${suffix}`)
   }
 
   /** Advance through composed permission presets and Plan mode (`Shift+Tab`). */

@@ -43,7 +43,7 @@ The banner names the model and the Session. The transcript above the composer sh
 | Ctrl+R | Cycle reasoning visibility (compact → standard → detailed → verbose) |
 | Ctrl+L | Repaint the screen |
 | Esc | Dismiss or cancel `/btw`, or cancel Bash mode / kill a running `!` command; otherwise interrupt a running turn when the composer is empty, clear a non-empty composer with a double press, open `/rewind` when idle with an empty composer on a double press, or return to the bottom when scrolled in `fullscreen` mode |
-| Ctrl+V | Attach an image from the clipboard |
+| Ctrl+V | Attach copied image files or an image from the clipboard; other copied or dropped files and folders become `@path` references |
 | Shift+Tab | Cycle the permission mode for this session |
 | Ctrl+T | Advance the current model's reasoning effort |
 | PgUp / PgDn | Scroll the terminal scrollback in `inline` mode; page app-owned history in `fullscreen` mode |
@@ -95,9 +95,9 @@ Command arguments complete: type `/effort ` and press Tab to pick from the model
 
 While a turn runs, Enter steers it at the next step boundary. A dim strip above the composer shows how many steering and queued messages the Agent has accepted but not consumed yet. `/queue <text>` queues a message for the next turn instead of steering; it expands `@` mentions like a normal prompt. With the composer empty, Esc cancels the running turn; with draft content, two consecutive Esc presses within 500 ms clear the composer without interrupting the turn, and while a panel is open Esc closes the panel.
 
-### Clipboard images
+### Clipboard images and files
 
-Ctrl+V attaches an image from your system clipboard to the next prompt, provided the selected model accepts image input; otherwise the terminal explains why the image was not attached. Clipboard images and `@` image mentions can be combined in one prompt; a staged clipboard image is cleared with the draft by a double Esc, and the attachment is cleared after the prompt is sent. Inline image rendering is still not implemented, so attached images appear as labeled placeholders in the transcript.
+Ctrl+V reads copied files reported by the system clipboard first: image files attach to the next prompt when the selected model accepts image input, while other files and folders are inserted as `@path` references; an image that cannot be attached also falls back to its `@path` reference. Without copied files, Ctrl+V falls back to attaching an image from the clipboard. Pasting or dropping file paths with the terminal's native paste also attaches image files instead of inserting their paths and turns other existing files or folders into `@path` references; a path-like paste that resolves to no file stays ordinary text. Clipboard images and `@` image mentions can be combined in one prompt; a staged clipboard image is cleared with the draft by a double Esc, and the attachment is cleared after the prompt is sent. Inline image rendering is still not implemented, so attached images appear as labeled placeholders in the transcript.
 
 ### Reasoning visibility
 

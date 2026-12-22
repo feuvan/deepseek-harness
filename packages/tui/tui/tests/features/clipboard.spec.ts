@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { NativeClipboard } from '@earendil-works/pi-tui'
-import { detectImageMediaType, readClipboardImage } from '../../src/clipboard.ts'
+import { detectImageMediaType, imageMediaTypeForPath, readClipboard, readClipboardImage } from '../../src/clipboard.ts'
 
 vi.mock('@earendil-works/pi-tui', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(),
@@ -16,11 +16,15 @@ const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61])
 /** A WebP signature with its format marker. */
 const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56])
 
-/** @returns a clipboard double resolving one image read. */
-function clipboardDouble(getImage: () => Promise<Uint8Array | null | undefined>): NativeClipboard {
+/** @returns a clipboard double resolving one image or file-path read. */
+function clipboardDouble(
+  getImage: () => Promise<Uint8Array | null | undefined>,
+  getFilePaths?: () => Promise<string[] | null | undefined>,
+): NativeClipboard {
   return {
     getText: async () => undefined,
     getImage,
+    ...(getFilePaths === undefined ? {} : { getFilePaths }),
   }
 }
 
@@ -46,6 +50,22 @@ describe('detectImageMediaType', () => {
     ['unknown bytes', new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])],
   ])('returns undefined for %s', (_label, bytes) => {
     expect(detectImageMediaType(bytes)).toBeUndefined()
+  })
+})
+
+describe('imageMediaTypeForPath', () => {
+  it.each([
+    ['photo.png', 'image/png'],
+    ['photo.JPG', 'image/jpeg'],
+    ['photo.jpeg', 'image/jpeg'],
+    ['animation.gif', 'image/gif'],
+    ['image.webp', 'image/webp'],
+  ] as const)('maps %s to %s', (path, expected) => {
+    expect(imageMediaTypeForPath(path)).toBe(expected)
+  })
+
+  it.each(['notes.md', 'archive.tar.gz', 'photo.bmp', 'png'])('does not treat %s as a supported image', (path) => {
+    expect(imageMediaTypeForPath(path)).toBeUndefined()
   })
 })
 
@@ -90,5 +110,38 @@ describe('readClipboardImage', () => {
       kind: 'failed',
       message,
     })
+  })
+})
+
+describe('readClipboard', () => {
+  it('prefers copied files over an image representation', async () => {
+    const clipboard = clipboardDouble(
+      async () => PNG,
+      async () => ['/workspace/photo.png', '/workspace/photo.png', '', '/workspace/notes.md'],
+    )
+
+    await expect(readClipboard(clipboard)).resolves.toEqual({
+      kind: 'files',
+      paths: ['/workspace/photo.png', '/workspace/notes.md'],
+    })
+  })
+
+  it.each([
+    ['absent', undefined],
+    ['empty', async (): Promise<string[] | null | undefined> => []],
+    ['null', async (): Promise<string[] | null | undefined> => null],
+    ['undefined', async (): Promise<string[] | null | undefined> => undefined],
+  ] as const)('falls back to the clipboard image when file paths are %s', async (_label, getFilePaths) => {
+    const clipboard = clipboardDouble(async () => PNG, getFilePaths)
+    await expect(readClipboard(clipboard)).resolves.toMatchObject({ kind: 'image', mediaType: 'image/png' })
+  })
+
+  it('reports a file-path read failure', async () => {
+    const clipboard = clipboardDouble(async () => PNG, async () => { throw new Error('file list unavailable') })
+    await expect(readClipboard(clipboard)).resolves.toEqual({ kind: 'failed', message: 'file list unavailable' })
+  })
+
+  it('reports an unavailable clipboard when no helper is mounted', async () => {
+    await expect(readClipboard(undefined)).resolves.toEqual({ kind: 'unavailable' })
   })
 })

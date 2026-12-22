@@ -139,7 +139,8 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 | [`src/autocomplete.ts`](src/autocomplete.ts) | `/` 命令与 `@` 提及补全 |
 | [`src/mentions.ts`](src/mentions.ts) | 图片提及展开与附件准入 |
 | [`src/highlight.ts`](src/highlight.ts) | 基于标准调色板的代码围栏高亮 |
-| [`src/clipboard.ts`](src/clipboard.ts) | 剪贴板图片读取与媒体类型识别 |
+| [`src/clipboard.ts`](src/clipboard.ts) | 剪贴板文件与图片读取及媒体类型识别 |
+| [`src/pasted-files.ts`](src/pasted-files.ts) | 粘贴与拖入路径解析、图片附加与 `@路径` 引用格式化 |
 | [`src/locale.ts`](src/locale.ts) | 界面语言解析 |
 | [`src/program-status.ts`](src/program-status.ts) | OSC 7501 rev 0.4 编解码、能力应答解析、去重与多记录 LRU 协调器 |
 | [`src/components/pending.ts`](src/components/pending.ts) | 待处理 steering/排队输入提示行 |
@@ -172,7 +173,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 
 - **Agent Teams 视图是终端本地视图。** teammate transcript 只读（不能驱动对话），任务板没有变更控件；创建、更新任务与发消息仍由 Team 工具和会话完成，`/config` 开关只保存根会话的模式。把 teammate 作为主会话打开仍属于 Web/Desktop 流程。
 - **preset 由组合包提供。** 终端本身只读取并切换已组装的 preset 注册表；随附的 `@deepseek-ai/dsh-tui-app` 组合包声明五个内置 preset，默认 `standard`。
-- **没有剪贴板图片粘贴，也没有内联图片渲染。** 图片通过 `@` 提及命名后附加；已附加或收到的图片块渲染为带标签的占位符，而不是像素。随附组合包不选择 PTC 模式。
+- **没有内联图片渲染。** 剪贴板中的图片、平台剪贴板助手报告的已复制图片文件以及以终端路径粘贴的图片文件都会经附件存储附加，其他文件与目录转为 `@路径` 引用；图片也可以通过 `@` 提及命名后附加。已附加或收到的图片块渲染为带标签的占位符，而不是像素。随附组合包不选择 PTC 模式。
 - **恢复需要启动器交接。** `/sessions` 与 `/resume` 通过应用外壳的 `terminalSessionHandoff` 替换进程；没有该能力的组合仍可列出会话，但不能切换，并会提示使用命令行。选择器显示记录的标题、工作区与 preset，不显示逐轮结果，也不提供全文搜索。
 - **贡献 seam，单一 dock。** 插件可通过 `ctx.terminalUi` 注册紧凑状态行、slash 命令，并打开一个底部 dock 组件；布局、输入路由与单一 dock 所有权仍由终端持有（问题、审批、`/config` 等内建界面共用该槽位）。
 - **默认使用 inline 渲染。** 历史位于终端 scrollback，滚轮滚动与文本选择由终端负责；应用侧的翻页键、回到底部提示与 transcript 搜索仅适用于 `fullscreen` 模式。

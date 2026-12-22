@@ -11,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ImageMediaType } from '@deepseek-ai/dsh-attachment/types'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+import { imageMediaTypeForPath } from './clipboard.ts'
 import { copy } from './copy.ts'
 
 /** Model route used for the input-modality guard. */
@@ -36,15 +37,6 @@ export interface ExpandedPrompt {
   readonly notices: readonly string[]
 }
 
-/** Image extensions the terminal attaches, mapped to their media type. */
-const IMAGE_MEDIA_TYPES: Readonly<Record<string, ImageMediaType>> = {
-  gif: 'image/gif',
-  jpeg: 'image/jpeg',
-  jpg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
-}
-
 /** Token boundary before an `@` mention, mirroring the completion grammar. */
 const MENTION = /(?:^|[\s(\[{<'"`])@(?:"([^"\n]+)"|([^\s"'`()[\]{}<>]+))/gu
 
@@ -68,9 +60,7 @@ export function imageMentions(text: string): ImageMention[] {
     const path = match[1] ?? match[2]
     /* v8 ignore next -- the mention regex captures exactly one of its two path groups */
     if (path === undefined) continue
-    const extension = /\.([a-z0-9]+)$/iu.exec(path)?.[1]?.toLowerCase()
-    if (extension === undefined) continue
-    const mediaType = IMAGE_MEDIA_TYPES[extension]
+    const mediaType = imageMediaTypeForPath(path)
     if (mediaType === undefined) continue
     mentions.push({ path, mediaType })
   }

@@ -37,10 +37,13 @@ import type { ContentBlock, UserMessage } from '@deepseek-ai/dsh-llm'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { AdmittedPromptContentPart, ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentAdmissionPart } from '@deepseek-ai/dsh-attachment/types'
-import { readClipboardImage } from '../../src/clipboard.ts'
+import { readClipboard } from '../../src/clipboard.ts'
 import { createSession, mountSessions, testTool } from '../support/fakes.ts'
 
-vi.mock('../../src/clipboard.ts', () => ({ readClipboardImage: vi.fn() }))
+vi.mock('../../src/clipboard.ts', async importOriginal => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  readClipboard: vi.fn(),
+}))
 import { assistantMessage, sessionTitle, toolCall, toolResult, turnEnd, turnStart, userMessage } from '../support/events.ts'
 import {
   agentDouble, agentsDouble, appExitDouble, commandsDouble, freshContext,
@@ -263,7 +266,7 @@ function press(component: Component, data: string): void {
 }
 
 beforeEach(() => {
-  vi.mocked(readClipboardImage).mockResolvedValue({ kind: 'none' })
+  vi.mocked(readClipboard).mockResolvedValue({ kind: 'none' })
 })
 
 afterEach(() => {
@@ -3346,6 +3349,29 @@ function clipboardImage(): { kind: 'image'; bytes: Uint8Array; mediaType: 'image
   }
 }
 
+/** Minimal filesystem double for pasted-file resolution. */
+function clipboardFs(files: Record<string, {
+  readonly type: 'file' | 'directory'
+  readonly size?: number
+  readonly bytes?: Uint8Array
+}>) {
+  return {
+    resolve: async (path: string) => ({ targetKey: path, displayPath: path }),
+    processPath: (target: { readonly targetKey: unknown }): string => String(target.targetKey),
+    stat: async (target: { readonly targetKey: unknown }) => {
+      const file = files[String(target.targetKey)]
+      if (file === undefined) return undefined
+      return { version: 'v1', type: file.type, ...(file.size === undefined ? {} : { size: file.size }) }
+    },
+    readBytes: async (target: { readonly targetKey: unknown }, _signal: AbortSignal | undefined, maxBytes: number) => {
+      const file = files[String(target.targetKey)]
+      if (file?.bytes === undefined) throw new Error('missing bytes')
+      if (file.bytes.length > maxBytes) throw new Error('too large')
+      return file.bytes
+    },
+  }
+}
+
 /**
  * Read one private application member typed for the caller.
  * @param app - the application.
@@ -3362,7 +3388,7 @@ describe('TerminalApp clipboard attach', () => {
     const harness = await lifecycleHarness({ services: clipboard.services, llm: clipboard.llm })
     harness.start()
     await harness.awaitStarted()
-    vi.mocked(readClipboardImage).mockResolvedValue(clipboardImage())
+    vi.mocked(readClipboard).mockResolvedValue(clipboardImage())
     const sent: ContentBlock[][] = []
     vi.spyOn(harness.agent.agent, 'followup').mockImplementation((message) => { sent.push([...message.content]) })
 
@@ -3382,30 +3408,38 @@ describe('TerminalApp clipboard attach', () => {
     expect(sent[1]?.map(block => block.type)).toEqual(['text'])
   })
 
-  it.each([
-    ['none', { kind: 'none' as const }],
-    ['unavailable', { kind: 'unavailable' as const }],
-  ])('reports a clipboard read of %s as unsupported', async (_label, read) => {
+  it('reports an empty clipboard', async () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    vi.mocked(readClipboardImage).mockResolvedValue(read)
+    vi.mocked(readClipboard).mockResolvedValue({ kind: 'none' })
 
     harness.terminal.headless.press('\x16')
 
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.clipboard.unsupported) })
   })
 
+  it('reports an unavailable clipboard', async () => {
+    const harness = await lifecycleHarness()
+    harness.start()
+    await harness.awaitStarted()
+    vi.mocked(readClipboard).mockResolvedValue({ kind: 'unavailable' })
+
+    harness.terminal.headless.press('\x16')
+
+    await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.clipboard.unavailable) })
+  })
+
   it('reports a clipboard read failure', async () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    vi.mocked(readClipboardImage).mockResolvedValue({ kind: 'failed', message: 'clipboard helper crashed' })
+    vi.mocked(readClipboard).mockResolvedValue({ kind: 'failed', message: 'clipboard helper crashed' })
 
     harness.terminal.headless.press('\x16')
 
     await vi.waitFor(() => {
-      expect(harness.transcriptText()).toContain(copy.clipboard.failed('clipboard helper crashed'))
+      expect(harness.transcriptText()).toContain(copy.clipboard.readFailed('clipboard helper crashed'))
     })
   })
 
@@ -3414,7 +3448,7 @@ describe('TerminalApp clipboard attach', () => {
     const harness = await lifecycleHarness({ services: clipboard.services, llm: clipboard.llm })
     harness.start()
     await harness.awaitStarted()
-    vi.mocked(readClipboardImage).mockResolvedValue(clipboardImage())
+    vi.mocked(readClipboard).mockResolvedValue(clipboardImage())
 
     harness.terminal.headless.press('\x16')
 
@@ -3428,7 +3462,7 @@ describe('TerminalApp clipboard attach', () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    vi.mocked(readClipboardImage).mockResolvedValue(clipboardImage())
+    vi.mocked(readClipboard).mockResolvedValue(clipboardImage())
 
     harness.terminal.headless.press('\x16')
 
@@ -3443,7 +3477,7 @@ describe('TerminalApp clipboard attach', () => {
     const harness = await lifecycleHarness({ services: clipboard.services, llm: clipboard.llm })
     harness.start()
     await harness.awaitStarted()
-    vi.mocked(readClipboardImage).mockResolvedValue(clipboardImage())
+    vi.mocked(readClipboard).mockResolvedValue(clipboardImage())
 
     harness.terminal.headless.press('\x16')
 
@@ -3454,13 +3488,156 @@ describe('TerminalApp clipboard attach', () => {
   it('attaches before a selection exists', async () => {
     const clipboard = clipboardServices()
     const harness = await lifecycleHarness({ services: clipboard.services, llm: clipboard.llm })
-    vi.mocked(readClipboardImage).mockResolvedValue(clipboardImage())
-    const attach = privateValue(harness.app, 'attachClipboardImage') as () => Promise<void>
+    vi.mocked(readClipboard).mockResolvedValue(clipboardImage())
+    const attach = privateValue(harness.app, 'pasteFromClipboard') as () => Promise<void>
 
     await attach.call(harness.app)
 
     expect(clipboard.admitted).toHaveLength(1)
     expect(privateValue(harness.app, 'pendingImages') as ContentBlock[]).toHaveLength(1)
+  })
+})
+
+describe('TerminalApp pasted files', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+
+  it('pastes clipboard files: images attach and other files become @ references', async () => {
+    const clipboard = clipboardServices()
+    const fs = clipboardFs({
+      '/workspace/photo.png': { type: 'file', size: PNG.length, bytes: PNG },
+      '/workspace/notes.md': { type: 'file', size: 10 },
+    })
+    const harness = await lifecycleHarness({
+      services: { ...clipboard.services, fs },
+      llm: clipboard.llm,
+      sessionCwd: '/workspace',
+    })
+    harness.start()
+    await harness.awaitStarted()
+    vi.mocked(readClipboard).mockResolvedValue({
+      kind: 'files',
+      paths: ['/workspace/photo.png', '/workspace/notes.md'],
+    })
+
+    harness.terminal.headless.press('\x16')
+
+    await vi.waitFor(() => {
+      expect(privateValue(harness.app, 'pendingImages') as ContentBlock[]).toHaveLength(1)
+      expect(editorOf(harness.app).getText()).toBe('@notes.md ')
+      expect(harness.transcriptText()).toContain(copy.clipboard.attached('photo.png'))
+    })
+    expect(clipboard.admitted).toHaveLength(1)
+  })
+
+  it('attaches image paths dropped through a bracketed paste instead of inserting paths', async () => {
+    const clipboard = clipboardServices()
+    const fs = clipboardFs({
+      '/workspace/photo.png': { type: 'file', size: PNG.length, bytes: PNG },
+    })
+    const harness = await lifecycleHarness({
+      services: { ...clipboard.services, fs },
+      llm: clipboard.llm,
+      sessionCwd: '/workspace',
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    harness.terminal.headless.press('\x1b[200~/workspace/photo.png\x1b[201~')
+
+    await vi.waitFor(() => {
+      expect(privateValue(harness.app, 'pendingImages') as ContentBlock[]).toHaveLength(1)
+      expect(harness.transcriptText()).toContain(copy.clipboard.attached('photo.png'))
+    })
+    expect(editorOf(harness.app).getText()).toBe('')
+  })
+
+  it('attaches an image path dropped as a raw input chunk', async () => {
+    const clipboard = clipboardServices()
+    const fs = clipboardFs({
+      '/workspace/photo.png': { type: 'file', size: PNG.length, bytes: PNG },
+    })
+    const harness = await lifecycleHarness({
+      services: { ...clipboard.services, fs },
+      llm: clipboard.llm,
+      sessionCwd: '/workspace',
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    harness.terminal.headless.press('/workspace/photo.png')
+
+    await vi.waitFor(() => {
+      expect(privateValue(harness.app, 'pendingImages') as ContentBlock[]).toHaveLength(1)
+    })
+    expect(editorOf(harness.app).getText()).toBe('')
+  })
+
+  it('turns dropped non-image paths into @ references and leaves plain pasted text alone', async () => {
+    const clipboard = clipboardServices()
+    const fs = clipboardFs({
+      '/workspace/notes.md': { type: 'file', size: 10 },
+    })
+    const harness = await lifecycleHarness({
+      services: { ...clipboard.services, fs },
+      llm: clipboard.llm,
+      sessionCwd: '/workspace',
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    harness.terminal.headless.press('\x1b[200~/workspace/notes.md\x1b[201~')
+    await vi.waitFor(() => { expect(editorOf(harness.app).getText()).toBe('@notes.md ') })
+
+    harness.terminal.headless.press('\x1b[200~hello world\x1b[201~')
+    await vi.waitFor(() => { expect(editorOf(harness.app).getText()).toBe('@notes.md hello world') })
+    expect(clipboard.admitted).toEqual([])
+  })
+
+  it('falls back to plain text when a dropped path does not exist', async () => {
+    const harness = await lifecycleHarness({ sessionCwd: '/workspace' })
+    harness.start()
+    await harness.awaitStarted()
+
+    harness.terminal.headless.press('\x1b[200~/workspace/missing.png\x1b[201~')
+
+    await vi.waitFor(() => { expect(editorOf(harness.app).getText()).toBe('/workspace/missing.png') })
+    expect(harness.transcriptText()).not.toContain(copy.clipboard.missingFile('/workspace/missing.png'))
+  })
+
+  it('attaches clipboard media when a terminal native paste arrives empty', async () => {
+    const clipboard = clipboardServices()
+    const harness = await lifecycleHarness({ services: clipboard.services, llm: clipboard.llm })
+    harness.start()
+    await harness.awaitStarted()
+    vi.mocked(readClipboard).mockResolvedValue(clipboardImage())
+
+    harness.terminal.headless.press('\x1b[200~\x1b[201~')
+
+    await vi.waitFor(() => {
+      expect(privateValue(harness.app, 'pendingImages') as ContentBlock[]).toHaveLength(1)
+      expect(harness.transcriptText()).toContain(copy.clipboard.attached('clipboard.png'))
+    })
+  })
+
+  it('leaves dropped paths as text inside Bash mode', async () => {
+    const clipboard = clipboardServices()
+    const fs = clipboardFs({
+      '/workspace/photo.png': { type: 'file', size: PNG.length, bytes: PNG },
+    })
+    const harness = await lifecycleHarness({
+      services: { ...clipboard.services, fs },
+      llm: clipboard.llm,
+      sessionCwd: '/workspace',
+    })
+    harness.start()
+    await harness.awaitStarted()
+
+    harness.terminal.headless.press('!')
+    harness.terminal.headless.press('\x1b[200~/workspace/photo.png\x1b[201~')
+
+    await vi.waitFor(() => { expect(editorOf(harness.app).getText()).toBe('/workspace/photo.png') })
+    expect(privateValue(harness.app, 'pendingImages') as ContentBlock[]).toEqual([])
+    expect(clipboard.admitted).toEqual([])
   })
 })
 
@@ -3621,7 +3798,7 @@ describe('TerminalApp double-Esc draft clear', () => {
     const harness = await lifecycleHarness({ services: clipboard.services, llm: clipboard.llm })
     harness.start()
     await harness.awaitStarted()
-    vi.mocked(readClipboardImage).mockResolvedValue(clipboardImage())
+    vi.mocked(readClipboard).mockResolvedValue(clipboardImage())
     const editor = editorOf(harness.app)
     const pending = (): ContentBlock[] => privateValue(harness.app, 'pendingImages') as ContentBlock[]
 

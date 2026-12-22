@@ -759,7 +759,7 @@ describe('Composer copy and /queue', () => {
     }
     expect(harness.composer.helpLines()[0]).toBe(copy.commands.helpTitle)
     expect(harness.composer.helpLines()).toContain(copy.commands.helpCommandsTitle)
-    expect(harness.composer.helpLines().join('\n')).toContain('  Ctrl+V             attach an image from the clipboard')
+    expect(harness.composer.helpLines().join('\n')).toContain('  Ctrl+V             attach a clipboard image or file')
   })
 
   it('sources the status panel labels from the active copy', async () => {

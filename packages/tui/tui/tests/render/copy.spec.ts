@@ -376,7 +376,7 @@ describe('setCopyLocale', () => {
     expect(copy).toBe(chinese)
     expect(copy.status.running).toBe('运行中')
     expect(copy.commands.queue).toBe('排队一条消息；不带参数时编辑队列')
-    expect(copy.clipboard.unsupported).toBe('剪贴板中没有模型可接受的图片。')
+    expect(copy.clipboard.unsupported).toBe('剪贴板中没有可附加的图片或受支持的文件。')
 
     setCopyLocale('en')
 

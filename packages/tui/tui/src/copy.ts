@@ -532,14 +532,26 @@ const en = {
     /** Hint for opening the queue editor. */
     queueHint: '/queue edits · Ctrl+Enter steers',
   },
-  /** Clipboard image-attachment notices. */
+  /** Clipboard and pasted-file notices. */
   clipboard: {
-    /** The clipboard held no supported image. */
-    unsupported: 'The clipboard holds no image the model can accept.',
-    /** One clipboard image was admitted for the next prompt. */
-    attached: (name: string): string => `Attached "${name}" from the clipboard.`,
-    /** Reading or admitting a clipboard image failed. */
+    /** The clipboard held no supported image or file. */
+    unsupported: 'The clipboard holds no supported image or file.',
+    /** Clipboard access is unavailable in this environment. */
+    unavailable: 'Clipboard access is unavailable; use @ to reference files instead.',
+    /** One image was admitted for the next prompt. */
+    attached: (name: string): string => `Attached "${name}".`,
+    /** Reading the host clipboard failed. */
+    readFailed: (message: string): string => `Clipboard could not be read: ${message}`,
+    /** Adjudicating or storing a clipboard image failed. */
     failed: (message: string): string => `Clipboard image could not be attached: ${message}`,
+    /** A clipboard file path no longer exists. */
+    missingFile: (path: string): string => `File not found: ${path}`,
+    /** Resolving, stating, or reading a pasted file failed. */
+    fileError: (path: string, message: string): string => `Could not read "${path}": ${message}`,
+    /** A path cannot be represented by the composer's mention grammar. */
+    unsupportedPath: (path: string): string => `Cannot reference "${path}" in a prompt.`,
+    /** No filesystem service is composed. */
+    noFilesystem: 'No filesystem service is composed; pasted files were not added.',
   },
   /** Composer command descriptions and panel copy. */
   commands: {
@@ -593,7 +605,7 @@ const en = {
       '  Ctrl+Enter         steer while running (queue when busy Enter is steer)',
       '  Ctrl+R             cycle work details mode',
       '  Ctrl+L             repaint',
-      '  Ctrl+V             attach an image from the clipboard',
+      '  Ctrl+V             attach a clipboard image or file',
       '  Shift+Tab          cycle permission modes and plan mode',
       '  Ctrl+T             cycle reasoning effort',
       '  PgUp/PgDn          scroll the transcript (fullscreen mode pages older history in)',
@@ -1214,9 +1226,15 @@ export const chinese: Copy = {
     queueHint: '/queue 编辑 · Ctrl+Enter 插话',
   },
   clipboard: {
-    unsupported: '剪贴板中没有模型可接受的图片。',
-    attached: name => `已从剪贴板附加 "${name}"。`,
+    unsupported: '剪贴板中没有可附加的图片或受支持的文件。',
+    unavailable: '剪贴板不可用；请改用 @ 引用文件。',
+    attached: name => `已附加 "${name}"。`,
+    readFailed: message => `读取剪贴板失败：${message}`,
     failed: message => `剪贴板图片附加失败：${message}`,
+    missingFile: path => `找不到文件：${path}`,
+    fileError: (path, message) => `读取文件 "${path}" 失败：${message}`,
+    unsupportedPath: path => `无法在输入框中引用 "${path}"。`,
+    noFilesystem: '当前组合没有文件系统服务；粘贴的文件未添加。',
   },
   commands: {
     help: '显示按键与命令',
@@ -1261,7 +1279,7 @@ export const chinese: Copy = {
       '  Ctrl+Enter         运行中插话（busy Enter 为插话时改为排队）',
       '  Ctrl+R             循环工作步骤展示模式',
       '  Ctrl+L             重绘',
-      '  Ctrl+V             从剪贴板附加图片',
+      '  Ctrl+V             从剪贴板附加图片或文件',
       '  Shift+Tab          在权限模式与计划模式之间循环切换',
       '  Ctrl+T             循环推理强度',
       '  PgUp/PgDn          滚动 transcript（fullscreen 模式在顶部载入更早历史）',
