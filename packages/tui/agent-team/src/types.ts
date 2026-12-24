@@ -8,16 +8,9 @@
 
 import type { Component } from '@earendil-works/pi-tui'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-
+import type { Palette as CorePalette } from '@deepseek-ai/dsh-tui'
 /** The terminal palette methods this surface uses. */
-export interface Palette {
-  heading(text: string): string
-  accent(text: string): string
-  inverse(text: string): string
-  dim(text: string): string
-  warning(text: string): string
-  success(text: string): string
-}
+export type Palette = Pick<CorePalette, 'heading' | 'accent' | 'inverse' | 'dim' | 'warning' | 'success'>
 
 /** One slash command registered through the seam. */
 export interface TeamCommand {
@@ -56,6 +49,8 @@ export interface ProgramStatusHandle {
 export interface TerminalUiLike {
   readonly palette: Palette
   readonly locale: 'en' | 'zh'
+  /** Subscribe to live locale changes when the seam publishes them. */
+  onLocaleChange?(listener: (locale: 'en' | 'zh') => void): () => void
   agent(): Agent | undefined
   requestRender(): void
   registerStrip(component: Component): () => void

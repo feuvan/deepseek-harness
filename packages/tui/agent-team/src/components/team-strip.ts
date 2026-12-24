@@ -8,8 +8,8 @@
 
 import { truncateToWidth, type Component } from '@earendil-works/pi-tui'
 import type { Context } from '@deepseek-ai/cordis'
-import { copy } from '../copy.ts'
 import type { Palette } from '../types.ts'
+import type { Copy } from '../copy.ts'
 import {
   summarizeTeam, teamVisible, type TeamMemberRow, type TeamProjection, type TeamSummary,
 } from '../team.ts'
@@ -17,6 +17,7 @@ import {
 /** One dim line above the composer while a Team has visible state. */
 export class TeamStrip implements Component {
   private readonly palette: Palette
+  private readonly copy: Copy
   private readonly ctx: Context
   private readonly projection: () => TeamProjection | undefined
   private readonly members: () => readonly TeamMemberRow[]
@@ -29,11 +30,13 @@ export class TeamStrip implements Component {
    */
   constructor(
     palette: Palette,
+    copy: Copy,
     ctx: Context,
     projection: () => TeamProjection | undefined,
     members: () => readonly TeamMemberRow[],
   ) {
     this.palette = palette
+    this.copy = copy
     this.ctx = ctx
     this.projection = projection
     this.members = members
@@ -50,8 +53,8 @@ export class TeamStrip implements Component {
     const members = this.members()
     if (!teamVisible(team, members)) return []
     const summary = summarizeTeam(this.ctx, team, members)
-    const parts = stripParts(summary)
-    if (team.failure !== undefined) parts.push(copy.team.failure(team.failure))
+    const parts = stripParts(summary, this.copy)
+    if (team.failure !== undefined) parts.push(this.copy.team.failure(team.failure))
     const line = ` ${parts.join(' · ')}`
     return [truncateToWidth(team.failure === undefined ? this.palette.dim(line) : this.palette.warning(line), width)]
   }
@@ -65,7 +68,7 @@ export class TeamStrip implements Component {
  * @param summary - Team counts.
  * @returns display segments in reading order.
  */
-function stripParts(summary: TeamSummary): string[] {
+function stripParts(summary: TeamSummary, copy: Copy): string[] {
   const parts = [copy.team.teammates(summary.teammates)]
   if (summary.running > 0) parts.push(copy.team.running(summary.running))
   if (summary.totalTasks > 0) {

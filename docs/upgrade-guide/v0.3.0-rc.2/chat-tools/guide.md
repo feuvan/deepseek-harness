@@ -16,5 +16,5 @@ Chat omits the routine `Current working directory` line. Earlier messages remain
 ## Migration
 
 1. For tasks that need other tools, start a new Session in Standard mode. In `sdk-preset`, select `standard` as the [default preset](../../../../packages/bundle/sdk-preset/README.md#use-this-package).
-2. If your profile patch replaces `preset-chat.config.plugins`, it retains your own list. To match the built-in behavior, include the `tool-registry-native` and `optional-working-directory-context` rows from the [Chat preset](../../../../packages/bundle/web-app/presets/chat.patch.yml) in that list, replacing any existing root registry row. Keep `includeRuntimeContext: false` on the persona.
+2. If your profile patch replaces `preset-chat.config.plugins`, it retains your own list. To match the built-in behavior, include the `tool-registry-native` and `optional-working-directory-context` rows from the [Chat preset](../../../../packages/bundle/agent-realm/presets/chat.patch.yml) in that list, replacing any existing root registry row. Keep `includeRuntimeContext: false` on the persona.
 3. Check the first request of a new Chat Session. It lists only available Web tools and omits the working directory line.

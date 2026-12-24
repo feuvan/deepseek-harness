@@ -39,6 +39,39 @@
       config:
         sessionId: !!js ctx.tuiStartup.sessionId
 
+    # The terminal account surface: first-run credential setup, DeepSeek
+    # account sign-in, and the `/account` dock over `ctx.terminalUi`.
+    - id: tui-account
+      name: '@deepseek-ai/dsh-tui-account'
+
+    # The terminal plugin-management surface: `/plugin` and its dock.
+    - id: tui-plugin-manager
+      name: '@deepseek-ai/dsh-tui-plugin-manager'
+
+    # The terminal update notice: background release check and `/update`.
+    - id: tui-update
+      name: '@deepseek-ai/dsh-tui-update'
+
+    # The terminal configuration dock: `/config`.
+    - id: tui-config
+      name: '@deepseek-ai/dsh-tui-config'
+
+    # The terminal interactive Bash mode: `!` and `!!`.
+    - id: tui-bash
+      name: '@deepseek-ai/dsh-tui-bash'
+
+    # The terminal `/btw` ephemeral side-question card.
+    - id: tui-btw
+      name: '@deepseek-ai/dsh-tui-btw'
+
+    # Route direct stderr writes into transcript notices while the terminal owns the screen.
+    - id: tui-stderr
+      name: '@deepseek-ai/dsh-tui-stderr'
+
+    # The terminal Session controls: `/new`, `/sessions`, `/resume`, `/rewind`.
+    - id: tui-session-control
+      name: '@deepseek-ai/dsh-tui-session-control'
+
     # The terminal Agent Teams surface: the compact strip, the read-only
     # `/team` dock, and teammate transcripts over `ctx.terminalUi`. The base
     # layer supplies the Team service and task tools; this row presents them.
@@ -49,89 +82,3 @@
     # terminal offers the same workspace candidates as the Web composer.
     - id: file-reference-local
       name: '@deepseek-ai/dsh-file-reference-local'
-
-
-# ── the agent plane moves behind agent presets ─────────────────────────────
-#
-# The declared tools, prompt sections, and delegation backends below compose
-# what ONE agent contributes. Presets own those rows; the base host plane keeps
-# services every preset reads (jobs, goals, skills, subagents, token meter).
-# This mirrors the Web profile so a Session created there resumes here and
-# vice versa.
-
-- id: tool-plugin-manager
-  disabled: true
-
-- id: tool-bash
-  disabled: true
-
-- id: tool-pwsh
-  disabled: true
-
-- id: tool-jobs
-  disabled: true
-
-- id: tool-fs
-  disabled: true
-
-- id: tool-fs-search
-  disabled: true
-
-- id: skill-filesystem
-  disabled: true
-
-- id: tool-skill
-  disabled: true
-
-- id: command-goal
-  disabled: true
-
-- id: tool-goal
-  disabled: true
-
-- id: plan-mode
-  disabled: true
-
-- id: compaction-basic
-  disabled: true
-
-- id: command-compact
-  disabled: true
-
-- id: tool-result-pruner
-  disabled: true
-
-- id: tool-subagent-control
-  disabled: true
-
-- id: tool-subagent
-  disabled: true
-
-- id: tool-subagent-fork
-  disabled: true
-
-- id: agent-instructions
-  disabled: true
-
-- id: tool-todo
-  disabled: true
-
-- id: tool-web
-  disabled: true
-
-# Process-global host services the preset rows read. The Web profile owns the
-# same rows; a preset mounts per Session and cannot provide them itself.
-- insert:
-    - id: subagent-model-selection-settings
-      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
-
-    - id: cordis-host-runner
-      name: '@deepseek-ai/dsh-cordis-host-runner'
-
-# The preset selection registry. The shipped declarations live in
-# `presets/*.patch.yml`, listed after this file in `package.json`
-# `dsh.bundle.patch`, exactly like the Web profile.
-- id: agent-preset-registry
-  disabled: false
-  config:
-    default: standard

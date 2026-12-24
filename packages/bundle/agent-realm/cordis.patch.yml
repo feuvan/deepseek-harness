@@ -1,0 +1,91 @@
+# The dsh-agent-realm bundle patch: the shared agent-plane transition behind
+# agent presets, the process-global host rows presets read, and the preset
+# selection registry. Applied after dsh-base and before the surface bundle
+# that mounts a preset-driven application. The shipped preset declarations
+# follow as separate patch files under `presets/`, listed after this file in
+# `package.json` `dsh.bundle.patch`.
+#
+# Disabling rather than deleting is deliberate: the base is shared, and a row
+# absent from a surface overlay would silently reappear the day someone reorders
+# the composition.
+
+- id: tool-plugin-manager
+  disabled: true
+
+- id: tool-bash
+  disabled: true
+
+- id: tool-pwsh
+  disabled: true
+
+- id: tool-jobs
+  disabled: true
+
+- id: tool-fs
+  disabled: true
+
+- id: tool-fs-search
+  disabled: true
+
+- id: skill-filesystem
+  disabled: true
+
+- id: tool-skill
+  disabled: true
+
+- id: command-goal
+  disabled: true
+
+- id: tool-goal
+  disabled: true
+
+- id: plan-mode
+  disabled: true
+
+- id: compaction-basic
+  disabled: true
+
+- id: command-compact
+  disabled: true
+
+- id: tool-result-pruner
+  disabled: true
+
+- id: tool-subagent-control
+  disabled: true
+
+- id: tool-subagent
+  disabled: true
+
+- id: tool-subagent-fork
+  disabled: true
+
+- id: agent-instructions
+  disabled: true
+
+- id: tool-todo
+  disabled: true
+
+- id: tool-web
+  disabled: true
+
+# Process-global host services the preset rows read. A preset mounts per
+# Session and cannot provide them itself.
+- insert:
+    - id: subagent-model-selection-settings
+      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
+
+    - id: cordis-host-runner
+      name: '@deepseek-ai/dsh-cordis-host-runner'
+
+    # The Schedule service owns the task store and delivers each due occurrence
+    # to its target Session. The reminder tools belong to the standard, cordis,
+    # and ptc presets, which declare them in their own scope.
+    - id: schedule
+      name: '@deepseek-ai/dsh-schedule'
+
+# The preset selection registry.
+- id: agent-preset-registry
+  disabled: false
+  config:
+    default: standard

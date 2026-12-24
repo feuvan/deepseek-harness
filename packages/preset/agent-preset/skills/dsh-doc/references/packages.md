@@ -598,7 +598,15 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | Package | Config | Description |
 |---|---|---|
 | `@deepseek-ai/dsh-tui` | yes | Terminal front door for DeepSeek Harness: a full-screen Cordis plugin over the shared agent, session, tool, and human-interaction services |
+| `@deepseek-ai/dsh-tui-account` | no | Terminal account surface: first-run credential setup, DeepSeek account sign-in, and the /account dock over ctx.terminalUi |
 | `@deepseek-ai/dsh-tui-agent-team` | no | Terminal Agent Teams surface: team strip, member and shared-task dock, and teammate transcripts over ctx.terminalUi |
+| `@deepseek-ai/dsh-tui-bash` | no | Terminal interactive Bash mode: ! and !! composer modes, host shell execution, and context injection over ctx.terminalUi |
+| `@deepseek-ai/dsh-tui-btw` | no | Terminal /btw side-question plugin: ephemeral read-only question card and activity over ctx.terminalUi |
+| `@deepseek-ai/dsh-tui-config` | no | Terminal configuration surface: /config command and tabbed settings dock over ctx.terminalUi |
+| `@deepseek-ai/dsh-tui-plugin-manager` | no | Terminal plugin-management surface: /plugin command and Session/Global plugin dock over ctx.terminalUi |
+| `@deepseek-ai/dsh-tui-session-control` | no | Terminal Session control plugin: /new, /sessions, /resume, and /rewind over ctx.terminalUi and app-shell Session services |
+| `@deepseek-ai/dsh-tui-stderr` | no | Terminal stderr-notice plugin: route direct stderr lines into transcript notices while the terminal owns the screen |
+| `@deepseek-ai/dsh-tui-update` | no | Terminal update notices: background prebuilt release check and /update details over ctx.terminalUi |
 
 ## typert
 

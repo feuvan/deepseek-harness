@@ -16,5 +16,5 @@ description: "内置聊天预设省略工作目录提示，只提供网页搜索
 ## 迁移
 
 1. 任务需要其他工具时，选择标准模式新建 Session。在 `sdk-preset` 中，将[默认预设](../../../../packages/bundle/sdk-preset/README.zh.md#use-this-package)设为 `standard`。
-2. 如果 profile 补丁替换了 `preset-chat.config.plugins`，仍会沿用自定义列表。要与内置行为一致，请将[聊天预设](../../../../packages/bundle/web-app/presets/chat.patch.yml)中的 `tool-registry-native` 和 `optional-working-directory-context` 行加入该列表，替换已有的根注册表行。保留 persona 的 `includeRuntimeContext: false` 设置。
+2. 如果 profile 补丁替换了 `preset-chat.config.plugins`，仍会沿用自定义列表。要与内置行为一致，请将[聊天预设](../../../../packages/bundle/agent-realm/presets/chat.patch.yml)中的 `tool-registry-native` 和 `optional-working-directory-context` 行加入该列表，替换已有的根注册表行。保留 persona 的 `includeRuntimeContext: false` 设置。
 3. 检查新建聊天 Session 的第一次请求。工具列表中应只有可用的网页工具，常规工作目录提示应已消失。

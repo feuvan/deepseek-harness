@@ -23,6 +23,7 @@ This group maps the installable patch layers used by `dsh --profile`. Each packa
 | Package | Role | ctx key |
 |---|---|---|
 | [`base`](base/README.md) | Shared core for base-backed profiles | — (patch only) |
+| [`agent-realm`](agent-realm/README.md) | Shared agent-preset realm: agent-plane transition, preset roster, and host rows | — (patch only) |
 | [`acp-app`](acp-app/README.md) | Automation-only ACP stdio application over base | mounts the ACP bridge |
 | [`web-app`](web-app/README.md) | Browser application layer over base | mounts Web rows |
 | [`tui-app`](tui-app/README.md) | Terminal application over base | mounts the terminal rows |

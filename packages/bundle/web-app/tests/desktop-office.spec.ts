@@ -44,7 +44,7 @@ afterEach(() => { vi.unstubAllEnvs() })
 
 /** Plugin rows of one shipped agent preset. */
 function presetPlugins(preset: string): { id: string; name: string }[] {
-  const [row] = loadOverlayPatches(preset, fileURLToPath(new URL(`../presets/${preset}.patch.yml`, import.meta.url)))
+  const [row] = loadOverlayPatches(preset, fileURLToPath(new URL(`../../agent-realm/presets/${preset}.patch.yml`, import.meta.url)))
     .flatMap(patch => patch.insert ?? [])
   return (row!.config as { plugins: { id: string; name: string }[] }).plugins
 }

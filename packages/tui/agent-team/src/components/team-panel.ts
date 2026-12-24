@@ -9,9 +9,9 @@
 
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui'
 import type { TeamMemberRow, TeamProjection, TeamTaskRow } from '../team.ts'
-import { copy } from '../copy.ts'
-import { displayText } from '../display-text.ts'
+import { displayText } from '@deepseek-ai/dsh-tui/display-text'
 import type { Palette } from '../types.ts'
+import type { Copy } from '../copy.ts'
 
 /** The two read-only sections. */
 type TeamTab = 'members' | 'tasks'
@@ -32,6 +32,7 @@ export interface TeamPanelHandlers {
 /** A read-only bottom-dock Agent Teams panel. */
 export class TeamPanel implements Component {
   private readonly palette: Palette
+  private readonly copy: Copy
   private readonly handlers: TeamPanelHandlers
   private readonly running: (id: string) => boolean
   private team: TeamProjection | undefined
@@ -48,10 +49,12 @@ export class TeamPanel implements Component {
    */
   constructor(
     palette: Palette,
+    copy: Copy,
     handlers: TeamPanelHandlers,
     running: (id: string) => boolean,
   ) {
     this.palette = palette
+    this.copy = copy
     this.handlers = handlers
     this.running = running
   }
@@ -159,16 +162,16 @@ export class TeamPanel implements Component {
   render(width: number): string[] {
     const palette = this.palette
     const team = this.team
-    const lines = [truncateToWidth(palette.heading(displayText(copy.team.title)), width)]
+    const lines = [truncateToWidth(palette.heading(displayText(this.copy.team.title)), width)]
     if (team === undefined) return lines
     if (team.failure !== undefined) {
-      lines.push(palette.warning(truncateToWidth(`  ${copy.team.failure(displayText(team.failure))}`, width)))
+      lines.push(palette.warning(truncateToWidth(`  ${this.copy.team.failure(displayText(team.failure))}`, width)))
     }
     if (this.detail !== undefined) return [...lines, ...this.detailLines(this.detail, width)]
     lines.push(truncateToWidth(this.tabLine(team), width))
     if (this.tab === 'members') lines.push(...this.memberLines(width))
     else lines.push(...this.taskLines(team, width))
-    lines.push(palette.dim(truncateToWidth(`  ${copy.team.hint}`, width)))
+    lines.push(palette.dim(truncateToWidth(`  ${this.copy.team.hint}`, width)))
     return lines
   }
 
@@ -206,8 +209,8 @@ export class TeamPanel implements Component {
    */
   private tabLine(team: TeamProjection): string {
     const palette = this.palette
-    const members = ` ${copy.team.membersTab} ${String(this.members.length)} `
-    const tasks = ` ${copy.team.tasksTab} ${String(team.tasks.length)} `
+    const members = ` ${this.copy.team.membersTab} ${String(this.members.length)} `
+    const tasks = ` ${this.copy.team.tasksTab} ${String(team.tasks.length)} `
     return `${this.tab === 'members' ? palette.inverse(members) : palette.dim(members)}   ${this.tab === 'tasks' ? palette.inverse(tasks) : palette.dim(tasks)}`
   }
 
@@ -219,7 +222,7 @@ export class TeamPanel implements Component {
   private memberLines(width: number): string[] {
     const lines: string[] = []
     if (this.members.length === 0) {
-      lines.push(this.palette.dim(truncateToWidth(`  ${copy.team.emptyMembers}`, width)))
+      lines.push(this.palette.dim(truncateToWidth(`  ${this.copy.team.emptyMembers}`, width)))
       return lines
     }
     const visible = this.window(this.members.length)
@@ -242,7 +245,7 @@ export class TeamPanel implements Component {
   private taskLines(team: TeamProjection, width: number): string[] {
     const lines: string[] = []
     if (team.tasks.length === 0) {
-      lines.push(this.palette.dim(truncateToWidth(`  ${copy.team.emptyTasks}`, width)))
+      lines.push(this.palette.dim(truncateToWidth(`  ${this.copy.team.emptyTasks}`, width)))
       return lines
     }
     const visible = this.window(team.tasks.length)
@@ -276,9 +279,9 @@ export class TeamPanel implements Component {
    * @param width - terminal columns.
    */
   private pushIndicators(lines: string[], count: number, visible: { start: number; capacity: number }, width: number): void {
-    if (visible.start > 0) lines.push(this.palette.dim(truncateToWidth(`  ↑ ${copy.moreRows(visible.start)}`, width)))
+    if (visible.start > 0) lines.push(this.palette.dim(truncateToWidth(`  ↑ ${this.copy.moreRows(visible.start)}`, width)))
     const below = count - visible.start - visible.capacity
-    if (below > 0) lines.push(this.palette.dim(truncateToWidth(`  ↓ ${copy.moreRows(below)}`, width)))
+    if (below > 0) lines.push(this.palette.dim(truncateToWidth(`  ↓ ${this.copy.moreRows(below)}`, width)))
   }
 
   /**
@@ -302,10 +305,10 @@ export class TeamPanel implements Component {
     const palette = this.palette
     const running = this.running(member.id)
     const glyph = running ? palette.success('●') : palette.dim('○')
-    const status = running ? copy.team.memberStatuses.running : copy.team.memberStatuses.inactive
+    const status = running ? this.copy.team.memberStatuses.running : this.copy.team.memberStatuses.inactive
     const description = member.reason === undefined
       ? member.description
-      : copy.team.memberReasons[member.reason]
+      : this.copy.team.memberReasons[member.reason]
     const suffix = description === undefined ? '' : ` · ${displayText(description)}`
     return truncateToWidth(`${glyph} ${displayText(member.name)}  ${status}${suffix}`, width)
   }
@@ -320,19 +323,19 @@ export class TeamPanel implements Component {
     const palette = this.palette
     let status: { glyph: string; label: string }
     if (task.status === 'completed') {
-      status = { glyph: palette.success('✓'), label: copy.team.statuses.completed }
+      status = { glyph: palette.success('✓'), label: this.copy.team.statuses.completed }
     } else if (task.status === 'in_progress') {
-      status = { glyph: palette.accent('●'), label: copy.team.statuses.inProgress }
+      status = { glyph: palette.accent('●'), label: this.copy.team.statuses.inProgress }
     } else if (task.ready) {
-      status = { glyph: palette.dim('○'), label: copy.team.statuses.pending }
+      status = { glyph: palette.dim('○'), label: this.copy.team.statuses.pending }
     } else {
-      status = { glyph: palette.warning('⊘'), label: copy.team.statuses.pending }
+      status = { glyph: palette.warning('⊘'), label: this.copy.team.statuses.pending }
     }
     let readiness = ''
     if (task.status === 'pending') {
-      readiness = task.ready ? ` · ${copy.team.readyLabel}` : ` · ${copy.team.blockedLabel}`
+      readiness = task.ready ? ` · ${this.copy.team.readyLabel}` : ` · ${this.copy.team.blockedLabel}`
     }
-    const owner = ` · ${copy.team.owner}: ${task.ownerName === undefined ? copy.team.unowned : `@${displayText(task.ownerName)}`}`
+    const owner = ` · ${this.copy.team.owner}: ${task.ownerName === undefined ? this.copy.team.unowned : `@${displayText(task.ownerName)}`}`
     const fixed = visibleWidth(`${status.glyph} ${status.label}${readiness}${owner}`)
     const subject = truncateToWidth(displayText(task.subject), Math.max(8, width - fixed - 3))
     return `${status.glyph} ${status.label}${readiness}${owner}  ${subject}`
@@ -347,28 +350,28 @@ export class TeamPanel implements Component {
   private detailLines(task: TeamTaskRow, width: number): string[] {
     const palette = this.palette
     let status: string
-    if (task.status === 'completed') status = copy.team.statuses.completed
-    else if (task.status === 'in_progress') status = copy.team.statuses.inProgress
-    else status = copy.team.statuses.pending
+    if (task.status === 'completed') status = this.copy.team.statuses.completed
+    else if (task.status === 'in_progress') status = this.copy.team.statuses.inProgress
+    else status = this.copy.team.statuses.pending
     let readiness = ''
-    if (task.status === 'pending') readiness = task.ready ? copy.team.readyLabel : copy.team.blockedLabel
+    if (task.status === 'pending') readiness = task.ready ? this.copy.team.readyLabel : this.copy.team.blockedLabel
     const lines = [
       palette.heading(truncateToWidth(displayText(task.subject), width)),
-      truncateToWidth(`  ${copy.team.taskDetailStatus}: ${status}${readiness === '' ? '' : ` · ${readiness}`}`, width),
-      truncateToWidth(`  ${copy.team.taskDetailId}: ${displayText(task.id)}`, width),
-      truncateToWidth(`  ${copy.team.owner}: ${task.ownerName === undefined ? copy.team.unowned : `@${displayText(task.ownerName)}`}`, width),
+      truncateToWidth(`  ${this.copy.team.taskDetailStatus}: ${status}${readiness === '' ? '' : ` · ${readiness}`}`, width),
+      truncateToWidth(`  ${this.copy.team.taskDetailId}: ${displayText(task.id)}`, width),
+      truncateToWidth(`  ${this.copy.team.owner}: ${task.ownerName === undefined ? this.copy.team.unowned : `@${displayText(task.ownerName)}`}`, width),
       ...wrapTextWithAnsi(displayText(task.description), Math.max(1, width - 2)).map(line => `  ${line}`),
     ]
-    if (task.blockedBy.length > 0) lines.push(truncateToWidth(`  ${copy.team.blockedBy}: ${task.blockedBy.join(', ')}`, width))
-    if (task.writeScopes.length > 0) lines.push(truncateToWidth(`  ${copy.team.writeScopes}: ${task.writeScopes.join(', ')}`, width))
+    if (task.blockedBy.length > 0) lines.push(truncateToWidth(`  ${this.copy.team.blockedBy}: ${task.blockedBy.join(', ')}`, width))
+    if (task.writeScopes.length > 0) lines.push(truncateToWidth(`  ${this.copy.team.writeScopes}: ${task.writeScopes.join(', ')}`, width))
     for (const warning of task.writeScopeWarnings) lines.push(palette.warning(truncateToWidth(`  ${displayText(warning)}`, width)))
     const start = Math.min(this.detailOffset, Math.max(0, lines.length - MAX_DETAIL))
     const visible = lines.slice(start, start + MAX_DETAIL)
     const result = [...visible]
-    if (start > 0) result.unshift(palette.dim(`  ↑ ${copy.moreRows(start)}`))
+    if (start > 0) result.unshift(palette.dim(`  ↑ ${this.copy.moreRows(start)}`))
     const below = lines.length - (start + visible.length)
-    if (below > 0) result.push(palette.dim(`  ↓ ${copy.moreRows(below)}`))
-    result.push(palette.dim(truncateToWidth(`  ${copy.team.detailHint}`, width)))
+    if (below > 0) result.push(palette.dim(`  ↓ ${this.copy.moreRows(below)}`))
+    result.push(palette.dim(truncateToWidth(`  ${this.copy.team.detailHint}`, width)))
     return result
   }
 }

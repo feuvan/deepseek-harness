@@ -26,6 +26,14 @@ kind: "package-group"
 |---|---|---|
 | [`tui`](tui/README.zh.md) | 基于共享 Agent、会话、工具、命令与交互服务的全屏终端呈现插件 | 无（仅消费） |
 | [`agent-team`](agent-team/README.zh.md) | 只读的 Agent Teams 界面：编辑器上方的紧凑状态行、`/team` dock 与 teammate transcript，经由终端贡献 seam 提供 | 无（仅消费） |
+| [`account`](account/README.zh.md) | 首次运行凭证设置、DeepSeek 账号登录与 `/account` dock | 无（仅消费） |
+| [`plugin-manager`](plugin-manager/README.zh.md) | `/plugin` 命令与会话/全局插件 dock | 无（仅消费） |
+| [`update`](update/README.zh.md) | 后台预构建发布检查与 `/update` 详情 | 无（仅消费） |
+| [`config`](config/README.zh.md) | 基于终端控制点的 `/config` 标签页设置 dock | 无（仅消费） |
+| [`bash`](bash/README.zh.md) | 交互式 `!` / `!!` Bash 模式、宿主 shell 执行与上下文注入 | 无（仅消费） |
+| [`btw`](btw/README.zh.md) | 临时 `/btw` 侧问卡片与只读问答循环 | 无（仅消费） |
+| [`session-control`](session-control/README.zh.md) | 基于应用外壳 Session 服务的 `/new`、`/sessions`、`/resume` 与 `/rewind` | 无（仅消费） |
+| [`stderr`](stderr/README.zh.md) | 终端占屏期间把直接 stderr 行转为转录提示 | 无（仅消费） |
 
 随附组装为 [`@deepseek-ai/dsh-tui-app`](../bundle/tui-app/README.zh.md)；其测试使用的无头终端、屏幕投影与 PTY 驱动器位于 [`terminal-snapshot`](../test-support/terminal-snapshot/README.zh.md)。
 

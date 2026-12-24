@@ -31,7 +31,7 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-working-directory-context'
 ```
 
-若要在某个预设中省略目录行，保留 Host 配置项，在该预设中挂载本插件并设置 `required: false`，同时将 persona 的 `includeRuntimeContext` 设为 `false`。[聊天预设](../../bundle/web-app/presets/chat.patch.yml)使用这两项设置。若启用可选运行时上下文，目录行仍然可见。目录变更和恢复仍会单独排入通知。
+若要在某个预设中省略目录行，保留 Host 配置项，在该预设中挂载本插件并设置 `required: false`，同时将 persona 的 `includeRuntimeContext` 设为 `false`。[聊天预设](../../bundle/agent-realm/presets/chat.patch.yml)使用这两项设置。若启用可选运行时上下文，目录行仍然可见。目录变更和恢复仍会单独排入通知。
 
 该行给出经验证后由 `ctx.workingDirectory.get(session)` 报告的目录。使用实验性的 [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.zh.md) 插件时，只要 `ctx.execHostPolicy.canSwitchHosts(session)` 因 Session 只能使用一台机器而为 false，Session 选定的执行主机就是 Agent 唯一的机器，该行改为给出该主机上的目录。
 

@@ -10,7 +10,7 @@ import { Markdown, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Compone
 import { diffLines } from 'diff'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { FileDiff, ToolCallView, ToolResultView } from '@deepseek-ai/dsh-tools'
-import type { BashMode, SettledUserBash } from '../bash-mode.ts'
+import type { BashMode, SettledUserBash } from '../bash-context.ts'
 import { copy } from '../copy.ts'
 import type { CardMode } from '../cards.ts'
 import { displayText } from '../display-text.ts'

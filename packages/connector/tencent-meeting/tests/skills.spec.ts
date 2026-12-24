@@ -11,7 +11,7 @@ const entry = fileURLToPath(new URL('../skills/tencent-meeting/', import.meta.ur
 const PINNED_GUIDES = ['tmeet-skill']
 
 /**
- * `packages/bundle/web-app/presets/standard.patch.yml` prunes a tool result only above `thresholdChars: 8192`
+ * `packages/bundle/agent-realm/presets/standard.patch.yml` prunes a tool result only above `thresholdChars: 8192`
  * code points; a skill result below it reaches the model intact.
  */
 const PRUNER_THRESHOLD_CHARS = 8192

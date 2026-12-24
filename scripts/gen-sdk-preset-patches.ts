@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const SOURCE = 'packages/bundle/web-app'
+const SOURCE = 'packages/bundle/agent-realm'
 const TARGET = 'packages/bundle/sdk-preset'
 /** The SDK preset bundle's own patch, which precedes the copied declarations. */
 const OWN_PATCH = './cordis.patch.yml'

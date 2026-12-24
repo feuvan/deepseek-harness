@@ -14,7 +14,7 @@ import { contextDifferences, contextFixture, names, runtimeLayers } from './fixt
 import { presetParityExceptions } from './parity-exceptions.ts'
 import { assertParity } from './parity.ts'
 
-const webBundle = fileURLToPath(new URL('../../../../../packages/bundle/web-app/', import.meta.url))
+const agentRealmBundle = fileURLToPath(new URL('../../../../../packages/bundle/agent-realm/', import.meta.url))
 const probe = new URL('./fixtures/parity-probe.mjs', import.meta.url).href
 
 interface PresetPatch { insert?: { config?: { id?: string } }[] }
@@ -22,9 +22,9 @@ interface PresetPatch { insert?: { config?: { id?: string } }[] }
 /** The preset ids the Web bundle declares, in its patch order. */
 function declaredPresets(): string[] {
   // The manifest is this repository's own tracked package.json.
-  const manifest = JSON.parse(readFileSync(join(webBundle, 'package.json'), 'utf8')) as { dsh: { bundle: { patch: string[] } } }
+  const manifest = JSON.parse(readFileSync(join(agentRealmBundle, 'package.json'), 'utf8')) as { dsh: { bundle: { patch: string[] } } }
   return manifest.dsh.bundle.patch.filter(file => file.startsWith('./presets/')).flatMap((file) => {
-    const patches = parseEntryYaml(readFileSync(join(webBundle, file), 'utf8')) as PresetPatch[]
+    const patches = parseEntryYaml(readFileSync(join(agentRealmBundle, file), 'utf8')) as PresetPatch[]
     return patches.flatMap(patch => patch.insert ?? []).flatMap(row => row.config?.id ?? [])
   })
 }

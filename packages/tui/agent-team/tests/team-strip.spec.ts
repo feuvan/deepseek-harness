@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { visibleWidth } from '@earendil-works/pi-tui'
 import type { TeamMemberRow, TeamProjection } from '../src/team.ts'
 import { TeamStrip } from '../src/components/team-strip.ts'
-import { copy, setCopyLocale } from '../src/copy.ts'
+import { createCopy } from '../src/copy.ts'
+let activeLocale: 'en' | 'zh' = 'en'
+const copy = createCopy(() => activeLocale)
+const setCopyLocale = (locale: 'en' | 'zh'): void => { activeLocale = locale }
 import { controllerHarness, paletteDouble, teamProjection, teamTask } from './harness.ts'
 
 afterEach(() => {
@@ -33,7 +36,7 @@ function stripHarness(
   const harness = controllerHarness()
   const palette = paletteDouble()
   return {
-    strip: new TeamStrip(palette.palette, harness.ctx, () => current, () => currentMembers),
+    strip: new TeamStrip(palette.palette, copy, harness.ctx, () => current, () => currentMembers),
     set: (next) => { current = next },
     setMembers: (next) => { currentMembers = next },
   }
@@ -65,7 +68,7 @@ describe('TeamStrip', () => {
       ],
     })
     const members = [member('t1', 'reviewer'), member('t2', 'checker')]
-    const strip = new TeamStrip(palette.palette, harness.ctx, () => team, () => members)
+    const strip = new TeamStrip(palette.palette, copy, harness.ctx, () => team, () => members)
 
     expect(strip.render(200)[0]).toBe(
       ` ${copy.team.teammates(2)} · ${copy.team.running(1)} · ${copy.team.tasks(4)} · `
@@ -94,7 +97,7 @@ describe('TeamStrip', () => {
   it('appends the failure with warning tone', () => {
     const palette = paletteDouble()
     const harness = controllerHarness()
-    const strip = new TeamStrip(palette.palette, harness.ctx, () => teamProjection({ failure: 'bad record' }), () => [])
+    const strip = new TeamStrip(palette.palette, copy, harness.ctx, () => teamProjection({ failure: 'bad record' }), () => [])
 
     const [line] = strip.render(200)
     expect(line).toContain(copy.team.failure('bad record'))

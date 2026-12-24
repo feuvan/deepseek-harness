@@ -12,9 +12,19 @@ import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
 import { DOUBLE_ESCAPE_WINDOW_MS, TerminalApp } from '../../src/lifecycle.ts'
 import { SESSION_HANDOFF_SERVICE } from '../../src/handoff.ts'
 import type { SessionHandoff } from '../../src/handoff.ts'
-import { SESSION_NEW_SERVICE } from '../../src/new-session.ts'
-import type { SessionNewRequest } from '../../src/new-session.ts'
-import { AccountLoginError } from '../../src/account-login.ts'
+import type { SessionNewRequest } from '@deepseek-ai/dsh-tui-session-control'
+import { SessionControlController } from '@deepseek-ai/dsh-tui-session-control/src/controller.ts'
+import { SESSION_NEW_SERVICE } from '@deepseek-ai/dsh-tui-session-control/src/new-session.ts'
+import { AccountLoginError } from '@deepseek-ai/dsh-tui-account'
+import { AccountTuiController } from '@deepseek-ai/dsh-tui-account/src/controller.ts'
+import { PluginManagerController } from '@deepseek-ai/dsh-tui-plugin-manager/src/controller.ts'
+import { UpdateController } from '@deepseek-ai/dsh-tui-update/src/controller.ts'
+import { ConfigPanel, type ConfigRow } from '@deepseek-ai/dsh-tui-config/src/config-panel.ts'
+import { ConfigTuiController } from '@deepseek-ai/dsh-tui-config/src/controller.ts'
+import { BashTuiController } from '@deepseek-ai/dsh-tui-bash/src/controller.ts'
+import { BtwTuiController } from '@deepseek-ai/dsh-tui-btw/src/controller.ts'
+import { SessionControlController as SessionControlTui } from '@deepseek-ai/dsh-tui-session-control/src/controller.ts'
+import { StderrTuiController } from '@deepseek-ai/dsh-tui-stderr/src/controller.ts'
 import type { BusyEnter } from '../../src/config.ts'
 import { TerminalTranscript } from '../../src/transcript.ts'
 import type { ScreenMode, TerminalSession } from '../../src/terminal.ts'
@@ -27,9 +37,7 @@ import type { PromptEditor } from '../../src/components/editor.ts'
 import type { BottomPanel, DockSurface } from '../../src/components/bottom.ts'
 import type { BottomList } from '../../src/bottom-list.ts'
 import type { CompletionController } from '../../src/completion.ts'
-import type { ConfigPanel } from '../../src/config-panel.ts'
 import type { InteractionDock } from '../../src/interactions.ts'
-import type { ConfigRow } from '../../src/config-panel.ts'
 import { ScrollView } from '@earendil-works/pi-tui'
 import type { AutocompleteItem } from '@earendil-works/pi-tui'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -68,6 +76,13 @@ interface FixedTerminal {
 interface LifecycleHarness {
   readonly ctx: ReturnType<typeof freshContext>
   readonly app: TerminalApp
+  readonly account: AccountTuiController
+  readonly pluginManager: PluginManagerController
+  readonly update: UpdateController
+  readonly config: ConfigTuiController
+  readonly bash: BashTuiController
+  readonly btwTui: BtwTuiController
+  readonly sessionControl: SessionControlController
   readonly terminal: FixedTerminal
   readonly exit: AppExitDouble
   readonly agents: AgentsDouble
@@ -206,11 +221,32 @@ async function lifecycleHarness(options: LifecycleOptions = {}): Promise<Lifecyc
   })
   const app = new TerminalApp(ctx, config, exit.exit, () => owned.session)
   onTestFinished(() => { app.dispose() })
+  const ui = app.createContribution()
+  const account = new AccountTuiController(ctx, ui)
+  const pluginManager = new PluginManagerController(ctx, ui)
+  const update = new UpdateController(ui)
+  const configTui = new ConfigTuiController(ui)
+  const bash = new BashTuiController(ctx, ui)
+  const btwTui = new BtwTuiController(ctx, ui)
+  const sessionControl = new SessionControlTui(ctx, ui)
+  const stderrTui = new StderrTuiController(ui)
+  const featureDisposers = [
+    account.install(), pluginManager.install(), update.install(), configTui.install(),
+    bash.install(), btwTui.install(), sessionControl.install(), stderrTui.install(),
+  ]
+  onTestFinished(() => { for (const dispose of featureDisposers) dispose() })
   const transcript = (): TerminalTranscript | undefined =>
     Reflect.get(app, 'transcript') as TerminalTranscript | undefined
   return {
     ctx,
     app,
+    account,
+    pluginManager,
+    update,
+    config: configTui,
+    bash,
+    btwTui,
+    sessionControl,
     terminal: { headless: owned.headless, session: owned.session, start, stop, requestRender, renderNow },
     exit,
     agents,
@@ -392,7 +428,9 @@ describe('TerminalApp first-run setup', () => {
       expect(saved).toEqual([{ provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: ReasoningEffortId('high') }])
       expect(harness.agent.agent.model.current()).toEqual({ provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: ReasoningEffortId('high') })
     })
-    expect(harness.transcriptText()).toContain(copy.onboarding.connected('DeepSeek', 'DeepSeek Flash'))
+    await vi.waitFor(() => {
+      expect(harness.transcriptText()).toContain(copy.onboarding.connected('DeepSeek', 'DeepSeek Flash'))
+    })
   })
 
   it('selects an existing account model without showing setup', async () => {
@@ -414,7 +452,7 @@ describe('TerminalApp first-run setup', () => {
     await vi.waitFor(() => {
       expect(harness.agent.agent.model.current()).toEqual({ provider: 'deepseek-account', model: 'deepseek-flash' })
     })
-    expect(Reflect.get(harness.app, 'onboarding')).toBeUndefined()
+    expect(Reflect.get(harness.account, 'onboarding')).toBeUndefined()
   })
 })
 
@@ -427,8 +465,8 @@ describe('TerminalApp first-run setup paths', () => {
     })
     harness.start()
     await harness.awaitStarted()
-    await vi.waitFor(() => { expect(Reflect.get(harness.app, 'onboardingAttempted')).toBe(true) })
-    expect(Reflect.get(harness.app, 'onboarding')).toBeUndefined()
+    await vi.waitFor(() => { expect(Reflect.get(harness.account, 'onboardingAttempted')).toBe(true) })
+    expect(Reflect.get(harness.account, 'onboarding')).toBeUndefined()
   })
 
   it('opens setup manually with /login and skips it', async () => {
@@ -442,7 +480,7 @@ describe('TerminalApp first-run setup paths', () => {
     await submitLine(harness, '/login')
     await waitForScreen(harness.terminal.headless, copy.onboarding.apiKey)
     harness.terminal.headless.press('\u001b')
-    await vi.waitFor(() => { expect(Reflect.get(harness.app, 'onboarding')).toBeUndefined() })
+    await vi.waitFor(() => { expect(Reflect.get(harness.account, 'onboarding')).toBeUndefined() })
   })
 
   it('offers setup when an account is stored without a model route', async () => {
@@ -461,7 +499,7 @@ describe('TerminalApp first-run setup paths', () => {
     harness.start()
     await harness.awaitStarted()
     await waitForScreen(harness.terminal.headless, copy.onboarding.title)
-    expect(Reflect.get(harness.app, 'onboarding')).toBeDefined()
+    expect(Reflect.get(harness.account, 'onboarding')).toBeDefined()
   })
 
   it('runs account sign-in from setup and selects the account model', async () => {
@@ -629,7 +667,7 @@ describe('TerminalApp first-run setup failures', () => {
     })
     harness.start()
     await harness.awaitStarted()
-    const open = (Reflect.get(harness.app, 'openOnboarding') as () => Promise<void>).bind(harness.app)
+    const open = (Reflect.get(harness.account, 'openOnboarding') as () => Promise<void>).bind(harness.account)
     await open()
     await waitForScreen(harness.terminal.headless, copy.onboarding.apiKey)
     await open()
@@ -641,7 +679,7 @@ describe('TerminalApp first-run setup failures', () => {
     harness.start()
     await harness.awaitStarted()
     harness.app.dispose()
-    const maybe = (Reflect.get(harness.app, 'maybeOnboard') as () => Promise<void>).bind(harness.app)
+    const maybe = (Reflect.get(harness.account, 'maybeOnboard') as () => Promise<void>).bind(harness.account)
     await maybe()
   })
 })
@@ -743,8 +781,8 @@ describe('TerminalApp first-run configured provider', () => {
     })
     harness.start()
     await harness.awaitStarted()
-    await vi.waitFor(() => { expect(Reflect.get(harness.app, 'onboardingAttempted')).toBe(true) })
-    expect(Reflect.get(harness.app, 'onboarding')).toBeUndefined()
+    await vi.waitFor(() => { expect(Reflect.get(harness.account, 'onboardingAttempted')).toBe(true) })
+    expect(Reflect.get(harness.account, 'onboarding')).toBeUndefined()
   })
 })
 
@@ -846,7 +884,7 @@ describe('TerminalApp /account', () => {
     const harness = await lifecycleHarness({ services: { deepseekAccount: account } })
     harness.start()
     await harness.awaitStarted()
-    Reflect.set(harness.app, 'accountTimeoutMs', 5)
+    harness.account.accountTimeoutMs = 5
     await submitLine(harness, '/account')
     await waitForDock(harness, copy.account.timeout)
     pending = false
@@ -990,7 +1028,7 @@ describe('TerminalApp account error copy', () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    const accountError = (Reflect.get(harness.app, 'accountError') as (error: unknown) => string).bind(harness.app)
+    const accountError = harness.account.accountError.bind(harness.account)
     expect(accountError(new AccountLoginError('network', 'network'))).toBe(copy.onboarding.accountFailures.network)
     expect(accountError(new AccountLoginError('weird' as never, 'unknown'))).toContain('unknown')
     expect(accountError(new Error('plain'))).toContain('plain')
@@ -1003,7 +1041,7 @@ describe('TerminalApp /update', () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    Reflect.set(harness.app, 'updateResult', {
+    Reflect.set(harness.update, 'result', {
       status: 'available',
       update: {
         installation: { channel: 'homebrew', version: '0.2.2-rc.4-20261118.1' },
@@ -1027,13 +1065,13 @@ describe('TerminalApp /update', () => {
     const harness = await lifecycleHarness()
     harness.start()
     await harness.awaitStarted()
-    Reflect.set(harness.app, 'updateResult', { status: 'current' })
+    Reflect.set(harness.update, 'result', { status: 'current' })
     await submitLine(harness, '/update')
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.update.upToDate) })
-    Reflect.set(harness.app, 'updateResult', { status: 'unsupported' })
+    Reflect.set(harness.update, 'result', { status: 'unsupported' })
     await submitLine(harness, '/update')
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.update.unsupported) })
-    Reflect.set(harness.app, 'updateResult', { status: 'unavailable' })
+    Reflect.set(harness.update, 'result', { status: 'unavailable' })
     await submitLine(harness, '/update')
     await vi.waitFor(() => { expect(harness.transcriptText()).toContain(copy.update.unavailable) })
   })
@@ -2468,7 +2506,8 @@ function completionOf(app: TerminalApp): CompletionController {
 
 /** @returns the application's dock configuration panel. */
 function configPanelOf(app: TerminalApp): ConfigPanel | undefined {
-  return privateMember(app, 'configPanel') as ConfigPanel | undefined
+  const surface = privateMember(app, 'dockOverlay') as { readonly component?: unknown } | undefined
+  return surface?.component instanceof ConfigPanel ? surface.component : undefined
 }
 
 /** @returns the application's composer editor. */
@@ -4495,9 +4534,7 @@ describe('TerminalApp /config dock', () => {
     harness.start()
     await harness.awaitStarted()
     Reflect.set(harness.app, 'selection', undefined)
-    const open = privateValue(harness.app, 'openConfigPanel') as () => Promise<void>
-
-    await open.call(harness.app)
+    await harness.config.open()
 
     expect(harness.transcriptText()).toContain(copy.commands.agentNotReady)
   })
@@ -4806,14 +4843,12 @@ describe('TerminalApp dock synchronization', () => {
     expect(dockText(harness.app)).toContain('List title')
     expect(dockText(harness.app)).not.toContain(copy.completion.title)
 
-    const openConfig = privateValue(harness.app, 'openConfigPanel') as () => Promise<void>
-    await openConfig.call(harness.app)
+    await harness.config.open()
     expect(dockText(harness.app)).toContain(copy.config.modelSection)
     expect(completion.active).toBe(false)
     expect(list.active).toBe(false)
 
-    const closeConfig = privateValue(harness.app, 'closeConfigPanel') as () => void
-    closeConfig.call(harness.app)
+    harness.app.closeDock()
     syncDock()
     expect(bottomOf(harness.app).active).toBe(false)
 
@@ -5041,7 +5076,7 @@ describe('TerminalApp stored Sessions', () => {
     const { harness, target, handoff } = await storedSessionHarness()
     harness.start()
     await harness.awaitStarted()
-    const resume = privateValue(harness.app, 'resumeSession') as (record: SessionRecord) => Promise<void>
+    const resume = (Reflect.get(harness.sessionControl, 'resumeSession') as (record: SessionRecord) => Promise<void>).bind(harness.sessionControl)
 
     void resume.call(harness.app, target)
     await vi.waitFor(() => { expect(handoff.calls).toHaveLength(1) })
@@ -5138,7 +5173,7 @@ describe('TerminalApp stored Sessions', () => {
     harness.start()
     await harness.awaitStarted()
     harness.agent.setStatus('running')
-    const resume = privateValue(harness.app, 'resumeSession') as (record: SessionRecord) => Promise<void>
+    const resume = (Reflect.get(harness.sessionControl, 'resumeSession') as (record: SessionRecord) => Promise<void>).bind(harness.sessionControl)
 
     await resume.call(harness.app, target)
 
@@ -6187,7 +6222,10 @@ describe('TerminalApp /preset', () => {
 
     await submitLine(harness, '/help')
     await waitForDock(harness, copy.panel.help)
-    for (let page = 0; page < 3; page += 1) harness.terminal.headless.press('\u001b[6~')
+    for (let page = 0; page < 12; page += 1) {
+      if (dockText(harness.app).includes(`/${'preset'.padEnd(18, ' ')} ${copy.commands.preset}`)) break
+      harness.terminal.headless.press('\u001b[6~')
+    }
     expect(dockText(harness.app)).toContain(`/${'preset'.padEnd(18, ' ')} ${copy.commands.preset}`)
     harness.terminal.headless.press('\x03')
     await awaitDockClosed(harness)
@@ -7985,10 +8023,10 @@ describe('TerminalApp inline dock reanchor', () => {
     await harness.awaitStarted()
 
     // Ignore duplicate call while switchingSessions is true
-    Reflect.set(harness.app, 'switchingSessions', true)
+    Reflect.set(harness.sessionControl, 'switching', true)
     submitCommand(harness, '/new')
     expect(requests).toHaveLength(0)
-    Reflect.set(harness.app, 'switchingSessions', false)
+    Reflect.set(harness.sessionControl, 'switching', false)
 
     // Refuses while a turn is running
     harness.agent.setStatus('running')
@@ -7997,17 +8035,16 @@ describe('TerminalApp inline dock reanchor', () => {
     harness.agent.setStatus('idle')
 
     // Refuses while a user bash command is running
-    Reflect.set(harness.app, 'activeBash', { cancel: () => {} })
+    Reflect.set(harness.bash, 'active', { cancel: () => {}, command: 'sleep 1', mode: 'context', done: Promise.resolve() })
     submitCommand(harness, '/new something')
     expect(requests).toHaveLength(0)
-    Reflect.set(harness.app, 'activeBash', undefined)
+    Reflect.set(harness.bash, 'active', undefined)
 
     // Refuses while /btw is running
-    const btw = privateValue(harness.app, 'btw') as { isRunning(): boolean }
-    const btwRunning = vi.spyOn(btw, 'isRunning').mockReturnValue(true)
+    const stopBtw = harness.app.registerActivitySource({ status: () => ({ state: 'working', message: 'btw' }) })
     submitCommand(harness, '/new something')
     expect(requests).toHaveLength(0)
-    btwRunning.mockRestore()
+    stopBtw()
 
     // 3. Blank Session (`lastSeq < 0`) switches to `session-new-1` with `copy.newSession.started`
     submitCommand(harness, '/new')

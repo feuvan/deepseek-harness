@@ -15,10 +15,10 @@ import {
   formatBashContextMessage,
   parseBashContextMessage,
   parseLeadingBashCommand,
-  resolveBashWorkdir,
-  startUserBashCommand,
   type SettledUserBash,
-} from '../../src/bash-mode.ts'
+} from '../../src/bash-context.ts'
+import { BashTuiController } from '@deepseek-ai/dsh-tui-bash/src/controller.ts'
+import { resolveBashWorkdir, startUserBashCommand } from '@deepseek-ai/dsh-tui-bash/src/bash-mode.ts'
 import type { CardMode } from '../../src/cards.ts'
 import { UserBashBlock, type BlockContext } from '../../src/components/blocks.ts'
 import { setCopyLocale } from '../../src/copy.ts'
@@ -240,6 +240,8 @@ async function bashAppHarness(options: {
   const config = terminalConfig({ color: options.color ?? false, screen: 'inline' })
   const app = new TerminalApp(ctx, config, exit.exit, () => owned.session)
   onTestFinished(() => { app.dispose() })
+  const ui = app.createContribution()
+  onTestFinished(new BashTuiController(ctx, ui).install())
   app.start()
   await vi.waitFor(() => { expect(startSpy).toHaveBeenCalled() })
 

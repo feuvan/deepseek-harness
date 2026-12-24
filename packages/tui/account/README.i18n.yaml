@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/tui/account/README.md
+/:
+  en: bf40c1e0319d13f9
+  zh: 898d69dfd3cc67ef
+/deepseek-ai-dsh-tui-account:
+  en: d33c5fc3435e4e67
+  zh: f5f73e80c8924cad
+/deepseek-ai-dsh-tui-account/summary:
+  en: 3864c8826dc907f8
+  zh: 4733c32299f33b9d
+/deepseek-ai-dsh-tui-account/table-of-contents:
+  en: 3460b3e585e0c020
+  zh: 85555dd6e2737989
+/deepseek-ai-dsh-tui-account/use-this-package:
+  en: b2f6c11d4ed8b62e
+  zh: ed67030245c20a30
+/deepseek-ai-dsh-tui-account/understand-the-implementation:
+  en: 7b965d104c35ef66
+  zh: 6f57d8cb8a1a4dd7
+/deepseek-ai-dsh-tui-account/model-experience:
+  en: 60fc6c8f0d717edb
+  zh: 57439b51ec7a0938
+/deepseek-ai-dsh-tui-account/model-experience/kv-cache-effect:
+  en: 1d7e76a1d50da483
+  zh: 5eecfe30e2d61eab
+/deepseek-ai-dsh-tui-account/known-limitations-and-deferred-work:
+  en: f33b9ece5aa6a1ad
+  zh: 95b215f864b648a3
+/deepseek-ai-dsh-tui-account/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 9c6918ce849f6c93

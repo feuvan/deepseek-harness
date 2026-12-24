@@ -258,7 +258,7 @@ test.each([
   ['packages/computer-use/cua-windows/native/desktop-tests/Program.cs', 'tests'],
   ['packages/computer-use/cua-windows/native/desktop-tests/packages.lock.json', 'generated'],
   ['packages/bundle/sdk-preset/presets/standard.patch.yml', 'generated'],
-  ['packages/bundle/web-app/presets/standard.patch.yml', 'config'],
+  ['packages/bundle/agent-realm/presets/standard.patch.yml', 'config'],
   ['api-report/core/session.md', 'generated'],
   ['.agents/notes/archived/manifest.json', 'generated'],
   ['vitest.expected.config.ts', 'config'],

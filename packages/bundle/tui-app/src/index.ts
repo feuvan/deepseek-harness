@@ -15,10 +15,11 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
-import type { AgentHandle, AgentOptions } from '@deepseek-ai/dsh-agent'
+import type { AgentHandle, AgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionEvent, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
 import type { AppExit } from '@deepseek-ai/dsh-cmdline'
-import type { SessionNew, SessionNewRequest, SessionRewind, SessionRewindRequest } from '@deepseek-ai/dsh-tui'
+import type { SessionNew, SessionNewRequest, SessionRewind, SessionRewindRequest } from '@deepseek-ai/dsh-tui-session-control'
+import { SessionLifecycle, isUnadoptableSessionHeader, recordPresetFromLog } from '@deepseek-ai/dsh-session-lifecycle'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import z from '@deepseek-ai/schemastery'
@@ -102,19 +103,23 @@ class TuiSessionError extends HarnessError {
  * @throws when a selection record is malformed, which must not read as "no preset".
  */
 function currentPreset(header: AdoptableHeader, events: Iterable<SessionEvent>, sessionId: SessionId): string | undefined {
-  let preset = header.agentPreset
-  for (const event of events) {
-    if (event.type !== 'agent-preset/selected') continue
-    const selected: unknown = event.data.agentPreset
-    if (typeof selected !== 'string' || selected === '') {
-      throw new TuiSessionError(
-        'TUI_MALFORMED_PRESET_EVENT',
-        `session "${sessionId}" records a malformed agent-preset/selected event and cannot be resumed`,
-      )
-    }
-    preset = selected
+  const reading = recordPresetFromLog(header, events)
+  if (reading.malformed) {
+    throw new TuiSessionError(
+      'TUI_MALFORMED_PRESET_EVENT',
+      `session "${sessionId}" records a malformed agent-preset/selected event and cannot be resumed`,
+    )
   }
-  return preset
+  return reading.preset
+}
+
+/** Build one-shot Agent options from a resolved model route. */
+function agentOptionsFor(route: Readonly<ModelSelection>): AgentOptions {
+  return {
+    provider: route.provider,
+    model: route.model,
+    ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
+  }
 }
 
 /**
@@ -125,9 +130,7 @@ function currentPreset(header: AdoptableHeader, events: Iterable<SessionEvent>, 
  * @throws when the Session is a subagent, side conversation, legacy fork, or recorded elsewhere.
  */
 function assertAdoptable(header: AdoptableHeader, sessionId: SessionId, cwd: string): void {
-  const unadoptable = header.origin !== 'rewind'
-    && (header.origin === 'subagent' || header.origin === 'side' || header.parentSession !== undefined)
-  if (unadoptable) {
+  if (isUnadoptableSessionHeader(header)) {
     throw new TuiSessionError(
       'TUI_UNADOPTABLE_SESSION',
       `session "${sessionId}" is a subagent or forked session and cannot be driven directly`,
@@ -159,6 +162,7 @@ async function resolveCwd(ctx: Context): Promise<string> {
  */
 async function rewindOwnedAgent(
   ctx: Context,
+  lifecycle: SessionLifecycle,
   slot: OwnedAgentSlot,
   request: SessionRewindRequest,
 ): Promise<AgentHandle['agent']> {
@@ -180,13 +184,8 @@ async function rewindOwnedAgent(
     if (sessions !== undefined && liveSource !== undefined) {
       await sessions.flush(liveSource)
     }
-    const presets = ctx.agentPresets
     const route = request.selection ?? ctx.agentDefaultModel.currentSelection()
-    const agentOptions: AgentOptions = {
-      provider: route.provider,
-      model: route.model,
-      ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
-    }
+    const agentOptions = agentOptionsFor(route)
     let nextHandle: AgentHandle
     {
       using observation = await query.observeSession(request.sourceSessionId, { projectionMode: 'none' })
@@ -198,10 +197,8 @@ async function rewindOwnedAgent(
           `session "${request.sourceSessionId}" recorded no agent preset; the terminal runs agent presets, so start a new Session`,
         )
       }
-      const preset = await presets.resolve(presetId)
+      const composition = await lifecycle.composeAgent(presetId)
       const childId = brandString<SessionId>(`session-${randomUUID()}`)
-      await using scope = await presets.acquireScope(preset.id)
-      void scope
       if (request.boundarySeq !== null) {
         const childData = await observation.data.fork(childId, {
           at: request.boundarySeq,
@@ -209,33 +206,38 @@ async function rewindOwnedAgent(
             cwd,
             origin: 'rewind',
             parentSession: request.sourceSessionId,
-            agentPreset: preset.id,
+            agentPreset: composition.agentPreset ?? presetId,
           },
         })
-        nextHandle = await ctx.agents.createFromData(childData, {
-          agentOptions,
-          setup: async (agentCtx, agent) => {
+        const forkComposition = {
+          ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
+          setup: async (agentCtx: Parameters<typeof composition.setup>[0], agent: Parameters<typeof composition.setup>[1]) => {
             agent.inbox.clear()
-            await presets.mount(agentCtx, preset.id)
+            await composition.setup(agentCtx, agent)
           },
+        }
+        nextHandle = await lifecycle.createAgentFromData({
+          data: childData,
+          composition: forkComposition,
+          agentOptions,
+          holdPresetScope: true,
+          onCreated: handle => replaceOwnedHandle(slot, handle),
         })
       } else {
-        nextHandle = await ctx.agents.create({
+        nextHandle = await lifecycle.createAgent({
           sessionId: childId,
-          meta: {
-            cwd,
-            origin: 'rewind',
-            parentSession: request.sourceSessionId,
-            agentPreset: preset.id,
-          },
+          cwd,
+          composition,
           agentOptions,
-          setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
+          origin: 'rewind',
+          parentSession: request.sourceSessionId,
+          canonicalizeCwd: false,
+          ensureDirectory: false,
+          holdPresetScope: true,
+          onCreated: handle => replaceOwnedHandle(slot, handle),
         })
       }
     }
-    const previous = slot.current
-    slot.current = nextHandle
-    if (previous !== undefined) await previous.dispose()
     return nextHandle.agent
   } finally {
     slot.rewinding = false
@@ -249,6 +251,7 @@ async function rewindOwnedAgent(
  */
 async function createNewOwnedAgent(
   ctx: Context,
+  lifecycle: SessionLifecycle,
   config: Config,
   slot: OwnedAgentSlot,
   request: SessionNewRequest,
@@ -277,30 +280,31 @@ async function createNewOwnedAgent(
     } else {
       presetId = liveSource?.header.agentPreset ?? config.preset
     }
-    const presets = ctx.agentPresets
-    const preset = await presets.resolve(presetId ?? config.preset)
+    const composition = await lifecycle.composeAgent(presetId ?? config.preset)
     const route = request.selection ?? ctx.agentDefaultModel.currentSelection()
-    const agentOptions: AgentOptions = {
-      provider: route.provider,
-      model: route.model,
-      ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
-    }
+    const agentOptions = agentOptionsFor(route)
     const nextSessionId = brandString<SessionId>(`session-${randomUUID()}`)
-    await using scope = await presets.acquireScope(preset.id)
-    void scope
-    const nextHandle = await ctx.agents.create({
+    const nextHandle = await lifecycle.createAgent({
       sessionId: nextSessionId,
-      meta: { cwd, agentPreset: preset.id },
+      cwd,
+      composition,
       agentOptions,
-      setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
+      canonicalizeCwd: false,
+      ensureDirectory: false,
+      holdPresetScope: true,
+      onCreated: handle => replaceOwnedHandle(slot, handle),
     })
-    const previous = slot.current
-    slot.current = nextHandle
-    if (previous !== undefined) await previous.dispose()
     return nextHandle.agent
   } finally {
     slot.rewinding = false
   }
+}
+
+/** Swap the owned Agent slot and dispose the previous handle after the replacement mounts. */
+async function replaceOwnedHandle(slot: OwnedAgentSlot, next: AgentHandle): Promise<void> {
+  const previous = slot.current
+  slot.current = next
+  if (previous !== undefined) await previous.dispose()
 }
 
 /** Report a contained startup failure and request a failing exit. */
@@ -315,28 +319,25 @@ function fail(exit: AppExit, error: unknown): void {
  * @param config - validated row configuration.
  * @param slot - mutable owner slot tracking the active root Agent handle.
  */
-async function start(ctx: Context, config: Config, slot: OwnedAgentSlot): Promise<void> {
+async function start(ctx: Context, lifecycle: SessionLifecycle, config: Config, slot: OwnedAgentSlot): Promise<void> {
   // Loader siblings mount concurrently; wait for the composed tools, adapters,
   // and policies before the first Agent is published.
   await ctx.get('loader')?.await()
-  const presets = ctx.agentPresets
   const selection = ctx.agentDefaultModel.currentSelection()
-  const agentOptions: AgentOptions = {
-    provider: selection.provider,
-    model: selection.model,
-    ...(selection.reasoningEffort === undefined ? {} : { reasoningEffort: selection.reasoningEffort }),
-  }
+  const agentOptions = agentOptionsFor(selection)
   const cwd = await resolveCwd(ctx)
   const sessionId = brandString<SessionId>(config.sessionId)
   if (config.resumeSessionId === undefined) {
-    const preset = await presets.resolve(config.preset)
-    await using scope = await presets.acquireScope(preset.id)
-    void scope
-    slot.current = await ctx.agents.create({
+    const composition = await lifecycle.composeAgent(config.preset)
+    await lifecycle.createAgent({
       sessionId,
-      meta: { cwd, agentPreset: preset.id },
+      cwd,
+      composition,
       agentOptions,
-      setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
+      canonicalizeCwd: false,
+      ensureDirectory: false,
+      holdPresetScope: true,
+      onCreated: (handle) => { slot.current = handle },
     })
     return
   }
@@ -366,13 +367,13 @@ async function start(ctx: Context, config: Config, slot: OwnedAgentSlot): Promis
       `session "${resumeSessionId}" runs under agent preset "${presetId}", not "${config.preset}"; drop --preset or start a new Session`,
     )
   }
-  const preset = await presets.resolve(presetId)
-  await using scope = await presets.acquireScope(preset.id)
-  void scope
-  slot.current = await ctx.agents.resume({
-    resumeSessionId,
+  const composition = await lifecycle.composeAgent(presetId)
+  await lifecycle.resumeAgent({
+    sessionId: resumeSessionId,
+    composition,
     agentOptions,
-    setup: async (agentCtx) => { await presets.mount(agentCtx, preset.id) },
+    holdPresetScope: true,
+    onCreated: (handle) => { slot.current = handle },
   })
   // The observation was a snapshot: another writer may have moved the Session
   // before this process took the write lease.
@@ -400,14 +401,15 @@ export function apply(ctx: Context, config: Config): void {
     throw new TuiSessionError('TUI_COMPOSITION_MISSING', 'tui-session: the launcher must provide ctx.appExit before the tree mounts')
   }
   const slot: OwnedAgentSlot = { current: undefined, rewinding: false }
+  const lifecycle = new SessionLifecycle(ctx)
   ctx.effect(() => () => slot.current?.dispose(), 'tui-session: presented Agent')
   const rewindService: SessionRewind = {
-    rewind: request => rewindOwnedAgent(ctx, slot, request),
+    rewind: request => rewindOwnedAgent(ctx, lifecycle, slot, request),
   }
   const newService: SessionNew = {
-    create: request => createNewOwnedAgent(ctx, config, slot, request),
+    create: request => createNewOwnedAgent(ctx, lifecycle, config, slot, request),
   }
   ctx.provide(SESSION_REWIND_SERVICE, rewindService)
   ctx.provide(SESSION_NEW_SERVICE, newService)
-  void start(ctx, config, slot).catch((error: unknown) => { fail(exit, error) })
+  void start(ctx, lifecycle, config, slot).catch((error: unknown) => { fail(exit, error) })
 }

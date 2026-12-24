@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { copy, setCopyLocale } from '../src/copy.ts'
+import { chinese, createCopy, english } from '../src/copy.ts'
+let activeLocale: 'en' | 'zh' = 'en'
+const copy = createCopy(() => activeLocale)
+const setCopyLocale = (locale: 'en' | 'zh'): void => { activeLocale = locale }
 
 afterEach(() => {
   setCopyLocale('en')
@@ -119,9 +122,8 @@ describe('team copy', () => {
   })
 
   it('keeps identical key paths and leaf types across locales', () => {
-    const english = leaves(copy).sort(([a], [b]) => a.localeCompare(b))
-    setCopyLocale('zh')
-    const chinese = leaves(copy).sort(([a], [b]) => a.localeCompare(b))
-    expect(chinese).toEqual(english)
+    const enLeaves = leaves(english).sort(([a], [b]) => a.localeCompare(b))
+    const zhLeaves = leaves(chinese).sort(([a], [b]) => a.localeCompare(b))
+    expect(zhLeaves).toEqual(enLeaves)
   })
 })

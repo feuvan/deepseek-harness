@@ -117,23 +117,14 @@ The palette is one table of standard 16-color SGR pairs; `color: false` returns 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: configuration, TTY proof, application lifecycle |
-| [`src/lifecycle.ts`](src/lifecycle.ts) | Agent wait, model selection, history replay, first-run setup, layout, input, exit |
-| [`src/account-login.ts`](src/account-login.ts) | Browser account sign-in with a temporary loopback callback server |
-| [`src/components/onboarding.ts`](src/components/onboarding.ts) | Full-screen account/API-key/model setup panel |
-| [`src/components/account.ts`](src/components/account.ts) | `/account` identity, wallet, re-login, and sign-out dock |
-| [`src/update-check.ts`](src/update-check.ts) | Background release check, channel detection, version ordering, and `/update` notes |
+| [`src/lifecycle.ts`](src/lifecycle.ts) | Agent wait, model selection, history replay, layout, input, exit |
 | [`src/transcript.ts`](src/transcript.ts) | Durable fold, live assistant frames, process grouping, and Turn folding |
 | [`src/presentation.ts`](src/presentation.ts) | Work-details modes, collapse timing, folded replies, and process summaries |
 | [`src/components/`](src/components) | Banner, footer, composer, transcript blocks, dialogs |
 | [`src/interactions.ts`](src/interactions.ts) | Question and approval answerers presented in the bottom dock |
 | [`src/external-editor.ts`](src/external-editor.ts) | `$VISUAL` / `$EDITOR` viewer for inspecting reviewed plan Markdown |
 | [`src/commands.ts`](src/commands.ts) | Composer submission, terminal-local commands, command catalog |
-| [`src/bash-mode.ts`](src/bash-mode.ts) | `!` and `!!` Bash mode execution, streaming output, and `<user-bash-command>` context envelopes |
-| [`src/btw.ts`](src/btw.ts) | Ephemeral `/btw` side-question loop, read-only tool filtering, and session-local answer history |
-| [`src/components/btw-card.ts`](src/components/btw-card.ts) | Framed `/btw` card above the composer with live tool rows, collapse/expand, scrolling, and history navigation |
 | [`src/handoff.ts`](src/handoff.ts) | App-shell Session handoff contract used by `/resume` and `/sessions` |
-| [`src/new-session.ts`](src/new-session.ts) | App-shell `terminalSessionNew` contract for `/new` |
-| [`src/rewind.ts`](src/rewind.ts) | User-turn checkpoint extraction and app-shell `terminalSessionRewind` contract for `/rewind` |
 | [`src/model-selector.ts`](src/model-selector.ts) | Advisory model catalog and selector |
 | [`src/status.ts`](src/status.ts) | Footer values from Session projections |
 | [`src/autocomplete.ts`](src/autocomplete.ts) | `/` command and `@` mention completion |
@@ -172,7 +163,7 @@ No direct effect; the composed model route and prompt owner decide every request
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Agent Teams view is read-only, like the native panel.** The teammate transcript is a viewer and the task board has no mutation controls; creating/updating tasks and messaging stay in the Team tools and the conversation, and the `/config` switch only saves the root Session's mode. Opening a teammate as the main Session remains a Web/Desktop workflow.
-- **Presets come from the bundle.** The terminal itself only reads and switches the composed preset registry; the shipped `@deepseek-ai/dsh-tui-app` bundle declares the five built-in presets and defaults to `standard`.
+- **Presets and feature commands come from plugins.** The terminal itself only reads and switches the composed preset registry and generic `ctx.terminalUi` seams; the prerequisite `@deepseek-ai/dsh-agent-realm` bundle declares the five built-in presets and defaults to `standard`, while `@deepseek-ai/dsh-tui-app` mounts the terminal feature plugins for account, plugins, updates, configuration, Bash, `/btw`, Session control, stderr notices, and Agent Teams.
 - **No inline image rendering.** Clipboard images and image files reported as copied files by the platform clipboard helper or pasted as terminal paths attach through the attachment store, while other files and directories become `@path` references; images can also be attached by naming them with an `@` mention. An attached or received image block renders as a labeled placeholder rather than pixels. PTC mode is not selected by the shipped bundle.
 - **Resume needs a launcher handoff.** `/sessions` and `/resume` replace the process through the app shell's `terminalSessionHandoff`; a composition without it lists Sessions but cannot switch and directs the user to the command line. The chooser shows logged titles, workspaces, and presets, not per-turn outcomes or full-text search.
 - **Contribution seam, one dock.** A plugin can register compact strips and slash commands and open one bottom-dock component through `ctx.terminalUi`; the terminal still owns layout, input routing, and the single-dock ownership (questions, approvals, `/config`, and the other built-ins use the same slot).

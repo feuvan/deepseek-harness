@@ -14,22 +14,35 @@ import { resolveConfig, type Config } from './config.ts'
 import { resolveLocale } from './locale.ts'
 import { setCopyLocale } from './copy.ts'
 import { TerminalApp } from './lifecycle.ts'
-import { TERMINAL_UI_SERVICE, type TerminalUi } from './contribution.ts'
+import { TERMINAL_UI_SERVICE } from './contribution.ts'
 import { assertInteractiveTerminal } from './terminal.ts'
 import { TuiError } from './error.ts'
 
 export { Config } from './config.ts'
+export type { BusyEnter } from './config.ts'
+export type { TuiModelCatalog, TuiModelRow } from './model-selector.ts'
+export type { Palette } from './palette.ts'
+export type { CollapseTiming, FoldedReplies, TranscriptViewMode } from './presentation.ts'
+export type { LocaleConfig } from './locale.ts'
+export { TuiError, type TuiErrorCode } from './error.ts'
+export type { InstallationDeps, TuiInstallChannel, TuiInstallation } from './installation.ts'
 export type {
+  TerminalActivitySource,
+  TerminalActivityStatus,
+  TerminalComposerAppearance,
+  TerminalInputContext,
+  TerminalListRow,
+  TerminalOutcome,
+  TerminalPresentAgentOptions,
   TerminalChildProgramStatus,
   TerminalCommand,
   TerminalDockComponent,
+  TerminalOverlayComponent,
   TerminalProgramStatusHandle,
   TerminalUi,
 } from './contribution.ts'
 export type { ProgramStatusMode } from './program-status.ts'
 export type { SessionHandoff } from './handoff.ts'
-export type { SessionNew, SessionNewRequest } from './new-session.ts'
-export type { SessionRewind, SessionRewindRequest } from './rewind.ts'
 
 /** Stable Cordis plugin name. */
 export const name = 'terminal-ui'
@@ -66,21 +79,15 @@ export function apply(ctx: Context, config: Config): void {
     throw new TuiError('TUI_COMPOSITION_MISSING', 'terminal-ui: the launcher must provide ctx.appExit before the tree mounts')
   }
   const app = new TerminalApp(ctx, resolved, exit)
-  const contribution: TerminalUi = {
-    palette: app.paletteTable,
-    locale,
-    agent: () => app.currentAgent(),
-    requestRender: () => { app.requestRender() },
-    registerStrip: component => app.registerStrip(component),
-    registerCommand: command => app.registerCommand(command),
-    registerProgramStatus: (id, initial) => app.registerProgramStatus(id, initial),
-    openDock: (component, close) => { app.openDock(component, close) },
-    closeDock: () => { app.closeDock() },
-    setEditorText: (text) => { app.setEditorText(text) },
-    notice: (text) => { app.notice(text) },
-  }
+  const contribution = app.createContribution()
   ctx.provide(TERMINAL_UI_SERVICE, contribution)
   ctx.on('loader/volatile-update', () => { app.applyConfig(resolveConfig(config)) })
   ctx.effect(() => () => { app.dispose() }, 'terminal-ui: terminal lifecycle')
   app.start()
 }
+export type {
+  BashMode,
+  ParsedBashPrefix,
+  SettledUserBash,
+  UserBashCardSink,
+} from './bash-context.ts'

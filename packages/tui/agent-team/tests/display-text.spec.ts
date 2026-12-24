@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { displayInline, displayText } from '../src/display-text.ts'
+import { displayInline, displayText } from '@deepseek-ai/dsh-tui/display-text'
 
 describe('displayText', () => {
   it('escapes C0 and C1 controls while keeping line feeds', () => {

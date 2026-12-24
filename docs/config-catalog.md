@@ -6910,7 +6910,15 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-tool-session-control` | `tools` · `sessionController` · `workspaceRegistry` | [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts) |
 | `@deepseek-ai/dsh-tool-session-list` | `tools` · `sessions` · `sessionQuery` · `workspaceRegistry` · `sessionProjections` | [`packages/session-query/tool-session-list/src/index.ts`](../packages/session-query/tool-session-list/src/index.ts) |
 | `@deepseek-ai/dsh-tools` | `systemPrompt` | [`packages/core/tools/src/index.ts`](../packages/core/tools/src/index.ts) |
+| `@deepseek-ai/dsh-tui-account` | — | [`packages/tui/account/src/index.ts`](../packages/tui/account/src/index.ts) |
 | `@deepseek-ai/dsh-tui-agent-team` | — | [`packages/tui/agent-team/src/index.ts`](../packages/tui/agent-team/src/index.ts) |
+| `@deepseek-ai/dsh-tui-bash` | — | [`packages/tui/bash/src/index.ts`](../packages/tui/bash/src/index.ts) |
+| `@deepseek-ai/dsh-tui-btw` | — | [`packages/tui/btw/src/index.ts`](../packages/tui/btw/src/index.ts) |
+| `@deepseek-ai/dsh-tui-config` | — | [`packages/tui/config/src/index.ts`](../packages/tui/config/src/index.ts) |
+| `@deepseek-ai/dsh-tui-plugin-manager` | — | [`packages/tui/plugin-manager/src/index.ts`](../packages/tui/plugin-manager/src/index.ts) |
+| `@deepseek-ai/dsh-tui-session-control` | — | [`packages/tui/session-control/src/index.ts`](../packages/tui/session-control/src/index.ts) |
+| `@deepseek-ai/dsh-tui-stderr` | — | [`packages/tui/stderr/src/index.ts`](../packages/tui/stderr/src/index.ts) |
+| `@deepseek-ai/dsh-tui-update` | — | [`packages/tui/update/src/index.ts`](../packages/tui/update/src/index.ts) |
 | `@deepseek-ai/dsh-user-questions` | — | [`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-webhook` | `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry` | [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts) |
 <!-- END GENERATED config-catalog:no-config -->
@@ -6946,6 +6954,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `package` | `inject` | `source` |
 | --- | --- | --- |
 | `@deepseek-ai/dsh-agent-loop-testkit` | — | [`packages/test-support/agent-loop-testkit/src/index.ts`](../packages/test-support/agent-loop-testkit/src/index.ts) |
+| `@deepseek-ai/dsh-agent-realm` | — | [`packages/bundle/agent-realm/src/index.ts`](../packages/bundle/agent-realm/src/index.ts) |
 | `@deepseek-ai/dsh-anonymous-user-id` | — | [`packages/identity/anonymous-user-id/src/index.ts`](../packages/identity/anonymous-user-id/src/index.ts) |
 | `@deepseek-ai/dsh-app-boot` | — | [`packages/boot/app-boot/src/index.ts`](../packages/boot/app-boot/src/index.ts) |
 | `@deepseek-ai/dsh-atomic-write` | — | [`packages/util/atomic-write/src/index.ts`](../packages/util/atomic-write/src/index.ts) |
@@ -7007,6 +7016,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-session-format-v1-to-v2` | — | [`packages/session/session-format-v1-to-v2/src/index.ts`](../packages/session/session-format-v1-to-v2/src/index.ts) |
 | `@deepseek-ai/dsh-session-format-v2-to-v3` | — | [`packages/session/session-format-v2-to-v3/src/index.ts`](../packages/session/session-format-v2-to-v3/src/index.ts) |
 | `@deepseek-ai/dsh-session-format-v3-to-v4` | — | [`packages/session/session-format-v3-to-v4/src/index.ts`](../packages/session/session-format-v3-to-v4/src/index.ts) |
+| `@deepseek-ai/dsh-session-lifecycle` | — | [`packages/session/session-lifecycle/src/index.ts`](../packages/session/session-lifecycle/src/index.ts) |
 | `@deepseek-ai/dsh-session-snapshot` | — | [`packages/test-support/session-snapshot/src/index.ts`](../packages/test-support/session-snapshot/src/index.ts) |
 | `@deepseek-ai/dsh-session-telemetry` | — | [`packages/session/session-telemetry/src/index.ts`](../packages/session/session-telemetry/src/index.ts) |
 | `@deepseek-ai/dsh-session-title-llm` | — | [`packages/session/session-title-llm/src/index.ts`](../packages/session/session-title-llm/src/index.ts) |

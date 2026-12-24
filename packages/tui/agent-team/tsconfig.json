@@ -4,14 +4,33 @@
     "rootDir": "src",
     "outDir": "lib/types"
   },
-  "include": ["src"],
+  "include": [
+    "src"
+  ],
   "references": [
-    { "path": "../../../vendor/cordis" },
-    { "path": "../../core/agent" },
-    { "path": "../../core/session" },
-    { "path": "../../session/session-projection" },
-    { "path": "../../session-query/session-query" },
-    { "path": "../../subagent/subagent" },
-    { "path": "../../team/agent-team" }
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../core/agent"
+    },
+    {
+      "path": "../../core/session"
+    },
+    {
+      "path": "../../session/session-projection"
+    },
+    {
+      "path": "../../session-query/session-query"
+    },
+    {
+      "path": "../../subagent/subagent"
+    },
+    {
+      "path": "../../team/agent-team"
+    },
+    {
+      "path": "../tui"
+    }
   ]
 }

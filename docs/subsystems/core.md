@@ -640,15 +640,6 @@ Registry of YAML-declared presets and the revisions live Agents retain.
 
 ```ts cordis-catalog
 /**
- * Hide the named child rows from every preset mounted from now on. A bundle
- * uses this to replace one capability family (subagent controls) without
- * restating or editing the shipped preset declarations.
- * @param ids - child row ids removed from each preset composition, including nested groups.
- * @returns disposer restoring the rows for later mounts.
- */
-suppressPresetRows(ids: readonly string[]): () => void
-
-/**
  * Read the preset recorded for a Session, including selections no longer in the roster.
  * @param session - Session whose committed preset selection is read.
  * @returns the recorded preset, or null when none was selected.

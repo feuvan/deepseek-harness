@@ -73,6 +73,8 @@ const CATALOG_SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/sched
 const CATALOG_FIXTURE = join(CATALOG_SNAPSHOT_DIR, 'session.v3.jsonl')
 const CATALOG_EXPECTED = join(CATALOG_SNAPSHOT_DIR, 'catalog.expected.md')
 const BASE_PATCH = fileURLToPath(new URL('../../../packages/bundle/base/cordis.patch.yml', import.meta.url))
+const AGENT_REALM_BUNDLE = fileURLToPath(new URL('../../../packages/bundle/agent-realm/', import.meta.url))
+const AGENT_REALM_PATCHES = bundlePatchPaths(AGENT_REALM_BUNDLE, (JSON.parse(readFileSync(join(AGENT_REALM_BUNDLE, 'package.json'), 'utf8')) as { dsh: { bundle: { patch: string[] } } }).dsh.bundle)
 const WEB_BUNDLE = fileURLToPath(new URL('../../../packages/bundle/web-app/', import.meta.url))
 const WEB_PATCHES = bundlePatchPaths(WEB_BUNDLE, (JSON.parse(readFileSync(join(WEB_BUNDLE, 'package.json'), 'utf8')) as { dsh: { bundle: { patch: string[] } } }).dsh.bundle)
 
@@ -89,6 +91,7 @@ const WEB_PATCHES = bundlePatchPaths(WEB_BUNDLE, (JSON.parse(readFileSync(join(W
 async function writeEveryStepOverlay(dir: string): Promise<string> {
   const layers = [
     loadOverlayPatches('Schedule Web every-step overlay', BASE_PATCH),
+    ...AGENT_REALM_PATCHES.map(file => loadOverlayPatches('Schedule Web every-step overlay', file)),
     ...WEB_PATCHES.map(file => loadOverlayPatches('Schedule Web every-step overlay', file)),
   ]
   const row = composeEntries(layers).find(entry => entry.id === 'preset-standard')

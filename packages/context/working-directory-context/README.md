@@ -31,7 +31,7 @@ Mount this plugin in a composition with `@deepseek-ai/dsh-working-directory` and
 - name: '@deepseek-ai/dsh-working-directory-context'
 ```
 
-To omit the line in one preset, keep the Host row and mount this plugin in that preset with `required: false` and the persona’s `includeRuntimeContext: false`. The [Chat preset](../../bundle/web-app/presets/chat.patch.yml) uses both settings. With optional runtime context enabled, the line remains visible. Directory changes and recovery still queue separate notices.
+To omit the line in one preset, keep the Host row and mount this plugin in that preset with `required: false` and the persona’s `includeRuntimeContext: false`. The [Chat preset](../../bundle/agent-realm/presets/chat.patch.yml) uses both settings. With optional runtime context enabled, the line remains visible. Directory changes and recovery still queue separate notices.
 
 The line names the directory `ctx.workingDirectory.get(session)` reports after validation. With the experimental [`dsh-exec-host-policy`](../../experimental/exec-host-policy/README.md) plugin, while `ctx.execHostPolicy.canSwitchHosts(session)` is false because the Session may use one machine, an execution host that the Session selected is the Agent's only machine, and the line names the directory on that host instead.
 

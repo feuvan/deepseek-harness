@@ -20,7 +20,6 @@ import type {
   SubagentTimingProjection,
 } from '@deepseek-ai/dsh-subagent'
 import type { Component } from '@earendil-works/pi-tui'
-import { setCopyLocale } from '../src/copy.ts'
 import type { TeamProjection, TeamTaskRow } from '../src/team.ts'
 import type { ChildProgramStatus, DockComponent, Palette, TeamCommand, TerminalUiLike } from '../src/types.ts'
 
@@ -67,6 +66,7 @@ export interface FakeUi extends TerminalUiLike {
   readonly closed: { count: number }
   renders: number
   agentValue: Agent | undefined
+  setLocale(locale: 'en' | 'zh'): void
 }
 
 /**
@@ -86,9 +86,19 @@ export function fakeUi(options: {
   const notices: string[] = []
   const docks: DockPresentation[] = []
   const closed = { count: 0 }
+  let currentLocale: 'en' | 'zh' = options.locale ?? 'en'
+  const localeListeners = new Set<(locale: 'en' | 'zh') => void>()
   const ui: FakeUi = {
     palette: options.palette ?? paletteDouble().palette,
-    locale: options.locale ?? 'en',
+    get locale() { return currentLocale },
+    setLocale(next) {
+      currentLocale = next
+      for (const listener of [...localeListeners]) listener(next)
+    },
+    onLocaleChange(listener) {
+      localeListeners.add(listener)
+      return () => { localeListeners.delete(listener) }
+    },
     agentValue: options.agent,
     agent() { return this.agentValue },
     requestRender() { this.renders += 1 },
@@ -262,7 +272,6 @@ function agentDouble(session: Session, status: AgentStatus, model: string): Agen
 export function controllerHarness(options: ControllerOptions = {}): ControllerHarness {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  setCopyLocale(options.locale ?? 'en')
 
   const sessionCtx = new Context()
   onTestFinished(async () => { await sessionCtx.fiber.dispose() })

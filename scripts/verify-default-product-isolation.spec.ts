@@ -14,7 +14,7 @@ const experimental = '@deepseek-ai/dsh-experimental-prototype'
 const core = '@deepseek-ai/dsh-core'
 const base = '@deepseek-ai/dsh-base'
 const profile = 'packages/util/official-bundles/src/bundles.ts'
-const preset = 'packages/bundle/web-app/presets/standard.patch.yml'
+const preset = 'packages/bundle/agent-realm/presets/standard.patch.yml'
 const patch = 'packages/bundle/base/cordis.patch.yml'
 
 function manifest(root: string, path: string, fields: Record<string, unknown>): void {

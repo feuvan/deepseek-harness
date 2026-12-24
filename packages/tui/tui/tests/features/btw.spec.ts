@@ -24,14 +24,17 @@ import {
   type ToolExecution,
 } from '@deepseek-ai/dsh-tools'
 import { visibleWidth } from '@earendil-works/pi-tui'
+import { BtwTuiController } from '@deepseek-ai/dsh-tui-btw/src/controller.ts'
 import {
   BtwController,
   READ_ONLY_BTW_TOOLS,
   formatBtwQuestion,
   formatBtwToolLabel,
   snapshotMessagesForBtw,
-} from '../../src/btw.ts'
-import { BTW_COLLAPSED_LINES, BTW_EXPANDED_LINES, BtwCard } from '../../src/components/btw-card.ts'
+} from '@deepseek-ai/dsh-tui-btw/src/btw.ts'
+import {
+  BTW_COLLAPSED_LINES, BTW_EXPANDED_LINES, BtwCard,
+} from '@deepseek-ai/dsh-tui-btw/src/components/btw-card.ts'
 import { copy, setCopyLocale } from '../../src/copy.ts'
 import { TerminalApp } from '../../src/lifecycle.ts'
 import { createMarkdownTheme } from '../../src/markdown.ts'
@@ -755,6 +758,7 @@ describe('TerminalApp /btw integration', () => {
     const config = terminalConfig({ screen })
     const app = new TerminalApp(ctx, config, exit.exit, () => owned.session)
     onTestFinished(() => { app.dispose() })
+    onTestFinished(new BtwTuiController(ctx, app.createContribution()).install())
     app.start()
     await waitForScreen(owned.headless, 'dsh>')
     return { ctx, app, session, agent, headless: owned.headless, exit }

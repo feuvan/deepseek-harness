@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { TeamMemberPanel } from '../src/components/team-member-panel.ts'
-import { copy, setCopyLocale } from '../src/copy.ts'
+import { createCopy } from '../src/copy.ts'
+let activeLocale: 'en' | 'zh' = 'en'
+const copy = createCopy(() => activeLocale)
+const setCopyLocale = (locale: 'en' | 'zh'): void => { activeLocale = locale }
 import { paletteDouble } from './harness.ts'
 
 /** Keys the teammate transcript binds. */
@@ -29,7 +32,7 @@ interface MemberHarness {
 function memberHarness(): MemberHarness {
   let closes = 0
   return {
-    panel: new TeamMemberPanel(paletteDouble().palette, () => { closes += 1 }),
+    panel: new TeamMemberPanel(paletteDouble().palette, copy, () => { closes += 1 }),
     get closes() { return closes },
   }
 }

@@ -15,7 +15,7 @@ import {
 function repository(): string {
   const root = mkdtempSync(join(tmpdir(), 'dsh-sdk-preset-patches-'))
   onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
-  const web = join(root, 'packages/bundle/web-app')
+  const web = join(root, 'packages/bundle/agent-realm')
   const sdk = join(root, 'packages/bundle/sdk-preset')
   mkdirSync(join(web, 'presets'), { recursive: true })
   mkdirSync(sdk, { recursive: true })
@@ -52,7 +52,7 @@ describe('generated SDK preset patches', () => {
 
   it('names the source above an unchanged copy', () => {
     expect(renderCopy('./presets/standard.patch.yml', '- insert: []\n')).toBe([
-      '# Generated from packages/bundle/web-app/presets/standard.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.',
+      '# Generated from packages/bundle/agent-realm/presets/standard.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.',
       '- insert: []',
       '',
     ].join('\n'))
@@ -91,7 +91,7 @@ describe('generated SDK preset patches', () => {
 
   it('refuses a Web bundle that lists no preset declaration', () => {
     const root = repository()
-    writeFileSync(join(root, 'packages/bundle/web-app/package.json'), JSON.stringify({ dsh: { bundle: { patch: './cordis.patch.yml' } } }))
+    writeFileSync(join(root, 'packages/bundle/agent-realm/package.json'), JSON.stringify({ dsh: { bundle: { patch: './cordis.patch.yml' } } }))
     expect(() => expectedSdkPresetPatches(root)).toThrow('lists no file under ./presets/')
   })
 })

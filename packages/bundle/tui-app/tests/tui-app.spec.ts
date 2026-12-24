@@ -31,7 +31,7 @@ interface PatchRow {
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const baseRoot = fileURLToPath(new URL('../../base/', import.meta.url))
-const webRoot = fileURLToPath(new URL('../../web-app/', import.meta.url))
+const realmRoot = fileURLToPath(new URL('../../agent-realm/', import.meta.url))
 const PRESET_IDS = ['standard', 'chat', 'ptc', 'minimal', 'cordis'] as const
 
 /** The published manifest, read from the bundle root. */
@@ -52,14 +52,22 @@ function parsePatch(file: string): PatchEntry[] {
   return parseEntryYaml(readFileSync(file, 'utf8')) as PatchEntry[]
 }
 
+const realmManifest = JSON.parse(readFileSync(resolve(realmRoot, 'package.json'), 'utf8')) as {
+  dependencies?: Record<string, string>
+  dsh?: { bundle?: { patch?: readonly string[] } }
+  files?: readonly string[]
+}
 /** Every patch file the bundle applies, in manifest order. */
 const patchFiles = (manifest.dsh!.bundle!.patch ?? []).map(file => resolve(root, file))
 
 /** The parsed bundle patches, with `!!js` expressions intact. */
 const patches = patchFiles.flatMap(parsePatch)
+const realmPatchFiles = (realmManifest.dsh!.bundle!.patch ?? []).map(file => resolve(realmRoot, file))
+const realmPatches = realmPatchFiles.flatMap(parsePatch)
 
 /** The rows the bundle inserts over the base composition. */
 const rows = patches.flatMap(patch => patch.insert ?? [])
+const realmRows = realmPatches.flatMap(patch => patch.insert ?? [])
 
 /** Read one inserted row by id. */
 function row(id: string): PatchRow {
@@ -69,8 +77,10 @@ function row(id: string): PatchRow {
 }
 
 describe('dsh-tui-app bundle', () => {
-  it('declares the terminal patch followed by identical preset declarations', () => {
-    expect(manifest.dsh?.bundle?.patch).toEqual([
+  it('declares the terminal patch while the shared realm owns the preset declarations', () => {
+    expect(manifest.dsh?.bundle?.patch).toEqual(['./cordis.patch.yml'])
+    expect(manifest.files?.some(file => file.startsWith('presets/'))).toBe(false)
+    expect(realmManifest.dsh?.bundle?.patch).toEqual([
       './cordis.patch.yml',
       './presets/standard.patch.yml',
       './presets/chat.patch.yml',
@@ -78,7 +88,7 @@ describe('dsh-tui-app bundle', () => {
       './presets/minimal.patch.yml',
       './presets/cordis.patch.yml',
     ])
-    expect(manifest.files).toContain('presets/standard.patch.yml')
+    expect(realmManifest.files).toContain('presets/standard.patch.yml')
     for (const dependency of [
       '@deepseek-ai/dsh-agent-preset',
       '@deepseek-ai/dsh-agent-preset-registry',
@@ -112,13 +122,14 @@ describe('dsh-tui-app bundle', () => {
     for (const id of [
       'tool-plugin-manager', 'tool-bash', 'tool-fs', 'tool-todo', 'tool-web',
       'compaction-basic', 'plan-mode', 'tool-subagent', 'tool-subagent-fork',
-    ]) expect(patches.find(patch => patch.id === id), id).toMatchObject({ disabled: true })
+    ]) expect(realmPatches.find(patch => patch.id === id), id).toMatchObject({ disabled: true })
 
-    expect(row('subagent-model-selection-settings').name).toBe('@deepseek-ai/dsh-tool-subagent/model-selection-settings')
-    expect(row('cordis-host-runner').name).toBe('@deepseek-ai/dsh-cordis-host-runner')
+    expect(realmRows.find(row => row.id === 'subagent-model-selection-settings')?.name).toBe('@deepseek-ai/dsh-tool-subagent/model-selection-settings')
+    expect(realmRows.find(row => row.id === 'cordis-host-runner')?.name).toBe('@deepseek-ai/dsh-cordis-host-runner')
+    expect(realmRows.some(candidate => candidate.id === 'schedule')).toBe(true)
     expect(rows.some(candidate => candidate.id === 'cordis-inspect-providers' || candidate.name === '@deepseek-ai/dsh-tool-cordis/host')).toBe(false)
     expect(rows.some(candidate => candidate.id === 'agent-preset-registry')).toBe(false)
-    expect(patches.find(patch => patch.id === 'agent-preset-registry')).toEqual({
+    expect(realmPatches.find(patch => patch.id === 'agent-preset-registry')).toEqual({
       id: 'agent-preset-registry',
       disabled: false,
       config: { default: 'standard' },
@@ -172,9 +183,9 @@ describe('dsh-tui-app bundle', () => {
     expect(TUI_STARTUP_SERVICE).toBe('tuiStartup')
   })
 
-  it('declares one preset row per shipped declaration', () => {
+  it('declares one preset row per shipped declaration in the shared realm', () => {
     for (const id of PRESET_IDS) {
-      const presetRows = rows.filter(candidate => candidate.name === '@deepseek-ai/dsh-agent-preset')
+      const presetRows = realmRows.filter(candidate => candidate.name === '@deepseek-ai/dsh-agent-preset')
       expect(presetRows.map(candidate => candidate.config?.['id']).sort()).toEqual([...PRESET_IDS].sort())
       expect(presetRows.map(candidate => candidate.id)).toContain(`preset-${id}`)
       const declared = presetRows.find(candidate => candidate.config?.['id'] === id)
@@ -183,35 +194,40 @@ describe('dsh-tui-app bundle', () => {
     }
   })
 
-  it.each(PRESET_IDS)('keeps the %s preset byte-identical to the Web profile declaration', (id) => {
-    const tui = readFileSync(resolve(root, `presets/${id}.patch.yml`), 'utf8')
-    const web = readFileSync(resolve(webRoot, `presets/${id}.patch.yml`), 'utf8')
-    expect(tui).toBe(web)
+  it.each(PRESET_IDS)('keeps each %s preset declaration only in the shared realm', (id) => {
+    expect(readFileSync(resolve(realmRoot, `presets/${id}.patch.yml`), 'utf8')).toContain(`id: preset-${id}`)
+    expect(() => readFileSync(resolve(root, `presets/${id}.patch.yml`), 'utf8')).toThrow()
   })
 
-  it('declares every plugin package mounted by its patch and preset declarations', () => {
-    const packages = new Set<string>()
-    const collect = (value: unknown): void => {
-      if (Array.isArray(value)) {
-        for (const item of value) collect(item)
-        return
+  it('declares every plugin package mounted by its patch and the shared realm patch', () => {
+    const collect = (source: unknown): string[] => {
+      const packages = new Set<string>()
+      const walk = (value: unknown): void => {
+        if (Array.isArray(value)) {
+          for (const item of value) walk(item)
+          return
+        }
+        if (value === null || typeof value !== 'object') return
+        const entry = value as { name?: unknown; insert?: unknown; config?: unknown }
+        if (typeof entry.name === 'string' && entry.name.startsWith('@')) {
+          const parts = entry.name.split('/')
+          if (parts.length >= 2) packages.add(`${parts[0]}/${parts[1]}`)
+        }
+        walk(entry.insert)
+        if (Array.isArray(entry.config)) walk(entry.config)
+        else if (entry.config !== null && typeof entry.config === 'object') {
+          walk((entry.config as { plugins?: unknown }).plugins)
+        }
       }
-      if (value === null || typeof value !== 'object') return
-      const entry = value as { name?: unknown; insert?: unknown; config?: unknown }
-      if (typeof entry.name === 'string' && entry.name.startsWith('@')) {
-        const parts = entry.name.split('/')
-        if (parts.length >= 2) packages.add(`${parts[0]}/${parts[1]}`)
-      }
-      collect(entry.insert)
-      if (Array.isArray(entry.config)) collect(entry.config)
-      else if (entry.config !== null && typeof entry.config === 'object') {
-        collect((entry.config as { plugins?: unknown }).plugins)
-      }
+      walk(source)
+      return [...packages]
     }
-    collect(patches)
-    packages.delete('@deepseek-ai/dsh-tui-app')
-    for (const packageName of packages) {
+    const tuiPackages = collect(patches).filter(name => name !== '@deepseek-ai/dsh-tui-app')
+    for (const packageName of tuiPackages) {
       expect(manifest.dependencies, packageName).toHaveProperty(packageName)
+    }
+    for (const packageName of collect(realmPatches)) {
+      expect(realmManifest.dependencies, packageName).toHaveProperty(packageName)
     }
   })
 

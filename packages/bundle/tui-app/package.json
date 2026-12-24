@@ -25,17 +25,13 @@
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./src/*": "./src/*",
     "./package.json": "./package.json",
-    "./presets/*.patch.yml": "./presets/*.patch.yml"
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
+    "locale/*.json",
     "lib/index.js",
     "lib/startup.js",
     "cordis.patch.yml",
-    "presets/standard.patch.yml",
-    "presets/chat.patch.yml",
-    "presets/ptc.patch.yml",
-    "presets/minimal.patch.yml",
-    "presets/cordis.patch.yml",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -45,12 +41,7 @@
   "dsh": {
     "bundle": {
       "patch": [
-        "./cordis.patch.yml",
-        "./presets/standard.patch.yml",
-        "./presets/chat.patch.yml",
-        "./presets/ptc.patch.yml",
-        "./presets/minimal.patch.yml",
-        "./presets/cordis.patch.yml"
+        "./cordis.patch.yml"
       ]
     }
   },
@@ -99,10 +90,19 @@
     "@deepseek-ai/dsh-tool-todo": "workspace:*",
     "@deepseek-ai/dsh-tool-web": "workspace:*",
     "@deepseek-ai/dsh-tui": "workspace:*",
+    "@deepseek-ai/dsh-tui-account": "workspace:*",
     "@deepseek-ai/dsh-tui-agent-team": "workspace:*",
+    "@deepseek-ai/dsh-tui-plugin-manager": "workspace:*",
+    "@deepseek-ai/dsh-tui-update": "workspace:*",
     "@deepseek-ai/dsh-working-directory-context": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "commander": "^15.0.0"
+    "commander": "^15.0.0",
+    "@deepseek-ai/dsh-tui-config": "workspace:*",
+    "@deepseek-ai/dsh-tui-bash": "workspace:*",
+    "@deepseek-ai/dsh-tui-btw": "workspace:*",
+    "@deepseek-ai/dsh-tui-session-control": "workspace:*",
+    "@deepseek-ai/dsh-session-lifecycle": "workspace:*",
+    "@deepseek-ai/dsh-tui-stderr": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

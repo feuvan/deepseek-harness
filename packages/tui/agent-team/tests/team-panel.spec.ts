@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { visibleWidth } from '@earendil-works/pi-tui'
 import { TeamPanel, type TeamPanelHandlers } from '../src/components/team-panel.ts'
 import type { TeamMemberRow, TeamProjection } from '../src/team.ts'
-import { copy, setCopyLocale } from '../src/copy.ts'
+import { createCopy } from '../src/copy.ts'
+let activeLocale: 'en' | 'zh' = 'en'
+const copy = createCopy(() => activeLocale)
+const setCopyLocale = (locale: 'en' | 'zh'): void => { activeLocale = locale }
 import { paletteDouble, teamProjection, teamTask } from './harness.ts'
 
 /** Keys the Team panel accepts. */
@@ -60,7 +63,7 @@ function panelHarness(
     close: () => { state.closes += 1 },
     openMember: (row) => { opens.push({ name: row.name }) },
   }
-  const panel = new TeamPanel(paletteDouble().palette, handlers, (id) => {
+  const panel = new TeamPanel(paletteDouble().palette, copy, handlers, (id) => {
     runtimeCalls.push(id)
     return running[id] ?? false
   })

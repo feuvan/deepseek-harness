@@ -65,12 +65,12 @@ interface BootComposition {
 }
 
 const REPO_ROOT = process.cwd()
-const BUNDLE_LAYERS = ['packages/bundle/base', 'packages/bundle/web-app'].map(dir => ({
+const BUNDLE_LAYERS = ['packages/bundle/base', 'packages/bundle/agent-realm', 'packages/bundle/web-app'].map(dir => ({
   dir: join(REPO_ROOT, dir),
   manifest: join(REPO_ROOT, dir, 'package.json'),
 }))
 const bundleResolvers = BUNDLE_LAYERS.map(layer => createRequire(layer.manifest))
-const webBundleResolver = bundleResolvers[1]
+const webBundleResolver = bundleResolvers[2]
 if (webBundleResolver === undefined) throw new Error('assembled boot: web bundle resolver missing')
 const workspacePackageManifests = new Map(globSync('packages/*/*/package.json', { cwd: REPO_ROOT }).map((relative) => {
   const path = join(REPO_ROOT, relative)

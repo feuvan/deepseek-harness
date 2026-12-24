@@ -22,7 +22,7 @@ import {
   readTeamProjection,
   subagentRecordId,
 } from './team.ts'
-import { copy, setCopyLocale } from './copy.ts'
+import { createCopy, type Copy } from './copy.ts'
 import { TeamMemberPanel } from './components/team-member-panel.ts'
 import { TeamPanel } from './components/team-panel.ts'
 import { TeamStrip } from './components/team-strip.ts'
@@ -38,6 +38,7 @@ interface SubagentStatusEntry {
 export class TeamController {
   private readonly ctx: Context
   private readonly ui: TerminalUiLike
+  private readonly copy: Copy
   private readonly teamPanel: TeamPanel
   private readonly memberPanel: TeamMemberPanel
   private readonly subscriptions: (() => void)[] = []
@@ -55,8 +56,9 @@ export class TeamController {
   constructor(ctx: Context, ui: TerminalUiLike) {
     this.ctx = ctx
     this.ui = ui
-    this.memberPanel = new TeamMemberPanel(ui.palette, () => { this.backToTeamPanel() })
-    this.teamPanel = new TeamPanel(ui.palette, {
+    this.copy = createCopy(() => this.ui.locale)
+    this.memberPanel = new TeamMemberPanel(ui.palette, this.copy, () => { this.backToTeamPanel() })
+    this.teamPanel = new TeamPanel(ui.palette, this.copy, {
       close: () => { this.closeTeamPanel() },
       openMember: (member) => { void this.openMember(member) },
     }, id => memberRunning(this.ctx, id))
@@ -67,15 +69,16 @@ export class TeamController {
    * @returns disposer releasing the contributions and subscriptions.
    */
   install(): () => void {
-    setCopyLocale(this.ui.locale)
     const unregisterStrip = this.ui.registerStrip(
-      new TeamStrip(this.ui.palette, this.ctx, () => this.projection(), () => this.members),
+      new TeamStrip(this.ui.palette, this.copy, this.ctx, () => this.projection(), () => this.members),
     )
+    const copy = this.copy
     const unregisterCommand = this.ui.registerCommand({
       name: 'team',
-      description: copy.team.title,
+      get description() { return copy.team.title },
       run: () => { this.openTeamPanel() },
     })
+    const stopLocale = this.ui.onLocaleChange?.(() => { this.ui.requestRender() })
     this.subscriptions.push(
       this.ctx.on('agent/created', () => { this.refreshMembers() }),
       this.ctx.on('agent/disposed', () => { this.refreshMembers() }),
@@ -106,6 +109,7 @@ export class TeamController {
       this.clearAllProgramStatuses()
       this.closeTeamPanel()
       unregisterCommand()
+      if (stopLocale !== undefined) stopLocale()
       unregisterStrip()
     }
   }
@@ -275,7 +279,7 @@ export class TeamController {
   private async openMember(member: TeamMemberRow): Promise<void> {
     const query = this.ctx.get('sessionQuery')
     if (query === undefined) {
-      this.ui.notice(copy.team.historyUnavailable)
+      this.ui.notice(this.copy.team.historyUnavailable)
       return
     }
     const sessionId = SessionId(member.id)
@@ -283,21 +287,21 @@ export class TeamController {
       using observation = await query.observeSession(sessionId, { projectionMode: 'all' })
       const events = await observation.data.readEvents()
       const lines = [...events].flatMap((event) => {
-        const line = formatEvent(event)
+        const line = formatEvent(event, this.copy)
         return line === undefined ? [] : [line]
       })
       this.memberPanel.setTranscript(member.name, lines)
       this.memberStop?.()
       this.memberStop = this.ctx.on('session/event', (session, event) => {
         if (session.id !== sessionId) return
-        const line = formatEvent(event)
+        const line = formatEvent(event, this.copy)
         if (line === undefined) return
         this.memberPanel.append(line)
         this.ui.requestRender()
       })
       this.ui.openDock(this.memberPanel, () => { this.backToTeamPanel() })
     } catch (error: unknown) {
-      this.ui.notice(copy.team.actionFailed(error instanceof Error ? error.message : String(error)))
+      this.ui.notice(this.copy.team.actionFailed(error instanceof Error ? error.message : String(error)))
     }
   }
 
@@ -314,12 +318,12 @@ export class TeamController {
     const team = this.projection()
     if (team === undefined) {
       this.closeTeamPanel()
-      this.ui.notice(copy.team.unavailable)
+      this.ui.notice(this.copy.team.unavailable)
       return
     }
     if (!team.enabled) {
       this.closeTeamPanel()
-      this.ui.notice(copy.team.disabled)
+      this.ui.notice(this.copy.team.disabled)
       return
     }
     this.refreshMembers()
@@ -360,7 +364,7 @@ export class TeamController {
  * @param event - durable event from the teammate Session.
  * @returns the line, or undefined for events the viewer does not show.
  */
-function formatEvent(event: SessionEvent): string | undefined {
+function formatEvent(event: SessionEvent, copy: Copy): string | undefined {
   if (event.type === 'user/message') {
     const content = (event.data as { content?: readonly { type: string; text?: string }[] }).content ?? []
     const text = content.flatMap(block => block.type === 'text' ? [block.text ?? ''] : []).join(' ').trim()

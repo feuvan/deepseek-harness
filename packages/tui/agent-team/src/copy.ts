@@ -1,12 +1,12 @@
 /**
- * English and Chinese copy for the read-only terminal Agent Teams panel. The
- * locale is chosen once from the terminal contribution seam at plugin activation.
+ * English and Chinese copy for the read-only terminal Agent Teams panel. A
+ * controller creates one live dictionary bound to the seam locale getter.
  *
  * @module @deepseek-ai/dsh-tui-agent-team/copy
  */
 
 /** English dictionary; its keys define the copy contract. */
-const english = {
+export const english = {
   moreRows: (count: number): string => `${String(count)} more ${count === 1 ? 'row' : 'rows'}`,
   team: {
     title: 'Agent Team',
@@ -71,7 +71,7 @@ type Widen<T> = {
 export type Copy = Widen<typeof english>
 
 /** Chinese dictionary checked against the English key set. */
-const chinese: Copy = {
+export const chinese: Copy = {
   moreRows: count => `另外 ${String(count)} 行`,
   team: {
     title: '智能体团队',
@@ -125,13 +125,16 @@ const chinese: Copy = {
   },
 }
 
-/** Active dictionary, switched once at plugin activation. */
-export let copy: Copy = english
-
 /**
- * Select the dictionary for this terminal launch.
- * @param locale - resolved interface locale.
+ * Create one dictionary that follows a live locale getter.
+ * @param locale - reads the current resolved interface locale.
+ * @returns a dictionary resolving each top-level key against the current locale.
  */
-export function setCopyLocale(locale: 'en' | 'zh'): void {
-  copy = locale === 'zh' ? chinese : english
+export function createCopy(locale: () => 'en' | 'zh'): Copy {
+  return new Proxy(english, {
+    get(_target, property) {
+      const active = locale() === 'zh' ? chinese : english
+      return active[property as keyof Copy]
+    },
+  })
 }

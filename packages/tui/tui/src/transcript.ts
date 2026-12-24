@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type {} from '@deepseek-ai/dsh-user-questions'
 import type { ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { parseBashContextMessage, type BashMode, type UserBashCardSink } from './bash-mode.ts'
+import { parseBashContextMessage, type BashMode, type UserBashCardSink } from './bash-context.ts'
 import { copy } from './copy.ts'
 import { nextCardMode, type CardMode } from './cards.ts'
 import {

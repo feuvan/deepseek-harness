@@ -257,8 +257,17 @@ describe('apply', () => {
     expect(seam).toBeDefined()
     expect(plugin.ctx.get('terminalUi')).toBe(seam)
     expect(Object.keys(seam ?? {}).sort()).toEqual([
-      'agent', 'closeDock', 'locale', 'notice', 'openDock', 'palette', 'registerCommand',
-      'registerProgramStatus', 'registerStrip', 'requestRender', 'setEditorText',
+      'addHistory', 'agent', 'appendUserBashCard', 'cardsMode', 'closeDock', 'currentSelection',
+      'displayState', 'handoff', 'hasSessionHistory', 'isBusy', 'locale', 'modelState', 'notice',
+      'onAgentChange', 'onDispose', 'onLocaleChange', 'openDock', 'openEffortChooser', 'openList',
+      'openModelSelector', 'openOverlay', 'palette', 'permissionState', 'prepareModelCatalog',
+      'presentAgent', 'reanchor', 'recordInjectedBashMessage', 'refreshActivity',
+      'refreshComposerAppearance', 'registerActivitySource', 'registerCommand',
+      'registerComposerAppearance', 'registerComposerCard', 'registerInputHandler',
+      'registerInputInterceptor', 'registerInterruptHandler', 'registerProgramStatus', 'registerStrip',
+      'registerSubmitHandler', 'reportOutcome', 'requestRender', 'selectModel', 'setDisplay',
+      'setEditorText', 'setSessionSwitchActive', 'setTeamMode', 'showText', 'submitPrompt',
+      'switchPermission', 'teamModeState', 'terminalSize', 'toggleCards', 'whenReady',
     ])
     expect(seam?.locale).toBe('en')
     expect(typeof seam?.palette.dim).toBe('function')

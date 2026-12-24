@@ -3,7 +3,10 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SubagentDescendantListEntry } from '@deepseek-ai/dsh-subagent'
 import type { DockComponent } from '../src/types.ts'
 import { TeamController } from '../src/controller.ts'
-import { copy, setCopyLocale } from '../src/copy.ts'
+import { createCopy } from '../src/copy.ts'
+let activeLocale: 'en' | 'zh' = 'en'
+const copy = createCopy(() => activeLocale)
+const setCopyLocale = (locale: 'en' | 'zh'): void => { activeLocale = locale }
 import {
   assistantEvent, controllerHarness, diagnosticEntry, emitAgentEvent, memberEntry, sessionToken, teamProjection,
   teamTask, toolCallEvent, turnEndEvent, userEvent, type ControllerOptions,
@@ -65,10 +68,12 @@ describe('TeamController install', () => {
     expect(installed.harness.ui.commands.has('team')).toBe(false)
   })
 
-  it('selects the locale dictionary from the seam', () => {
-    install({ locale: 'zh' })
+  it('follows the live locale from the seam', () => {
+    const installed = install({ locale: 'zh' })
 
-    expect(copy.team.membersTab).toBe('成员')
+    expect(installed.harness.ui.commands.get('team')?.description).toBe('智能体团队')
+    installed.harness.ui.setLocale('en')
+    expect(installed.harness.ui.commands.get('team')?.description).toBe('Agent Team')
   })
 
   it('resolves member runtime services without requiring child injection', async () => {

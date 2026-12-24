@@ -1,13 +1,12 @@
 /** Agent activation, composition, and initial model route owned by API Session. */
 
-import type {} from '@deepseek-ai/dsh-fs'
 import { randomUUID } from 'node:crypto'
-import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-fs'
 import type { Agent, AgentOptions, AgentSetup } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
-import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import { SessionLifecycle } from '@deepseek-ai/dsh-session-lifecycle'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
@@ -118,9 +117,12 @@ export class ApiSessionAgentController {
   private readonly resumes = new Map<SessionId, Promise<Agent>>()
   private readonly claims = new Map<SessionId, Promise<void>>()
   private readonly imageAdmissionChains = new WeakMap<Agent, Promise<void>>()
+  private readonly lifecycle: SessionLifecycle
 
   /** @param ctx - Host context carrying Agent, model, persistence, and Typert services. */
-  constructor(private readonly ctx: Context) {}
+  constructor(private readonly ctx: Context) {
+    this.lifecycle = new SessionLifecycle(ctx)
+  }
 
   /**
    * Configure Session and Agent lookups for Typert.
@@ -240,7 +242,7 @@ export class ApiSessionAgentController {
    * @returns the current preset, or undefined without a preset service or recorded selection.
    */
   presetForSession(session: Session): string | undefined {
-    return this.ctx.get('agentPresets')?.presetForSession(session) ?? undefined
+    return this.lifecycle.presetForSession(session)
   }
 
   /**
@@ -261,18 +263,7 @@ export class ApiSessionAgentController {
    * @returns the resolved preset identity and Agent setup callback.
    */
   async composeAgent(presetId: string | undefined): Promise<ApiSessionComposition> {
-    const presets = this.ctx.get('agentPresets')
-    if (presets === undefined) {
-      return { setup: (agentCtx) => { installModelSelection(agentCtx) } }
-    }
-    const resolvedId = (await presets.resolve(presetId)).id
-    return {
-      agentPreset: resolvedId,
-      setup: async (agentCtx) => {
-        installModelSelection(agentCtx)
-        await presets.mount(agentCtx, resolvedId)
-      },
-    }
+    return await this.lifecycle.composeAgent(presetId)
   }
 
   private liveAgent(sessionId: SessionId): ApiSessionAgentResult | undefined {
@@ -312,11 +303,7 @@ export class ApiSessionAgentController {
     if (published !== undefined && hasApiSessionSubagentOwner(published)) {
       throw new ApiSessionSubagentOwnership(sessionId)
     }
-    return (await this.ctx.agents.resume({
-      resumeSessionId: sessionId,
-      agentOptions: this.agentOptions(),
-      setup: composition.setup,
-    })).agent
+    return (await this.lifecycle.resumeAgent({ sessionId, composition })).agent
   }
 
   private async inOrder<Value>(sessionId: SessionId, operation: () => Promise<Value>): Promise<Value> {
@@ -367,10 +354,12 @@ export class ApiSessionAgentController {
     if (!reusable) return this.createMinted(request.cwd, composition)
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {
-      return (await this.ctx.agents.resume({
-        resumeSessionId: sessionId,
-        agentOptions: this.agentOptions(),
-        setup: this.reuseSetup(composition),
+      return (await this.lifecycle.resumeAgent({
+        sessionId,
+        composition: {
+          ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
+          setup: this.reuseSetup(composition),
+        },
       })).agent
     } catch (error: unknown) {
       if (error instanceof ApiSessionStartedSinceObserved) return this.createMinted(request.cwd, composition)
@@ -418,8 +407,7 @@ export class ApiSessionAgentController {
 
   /** Whether no turn has started or is running. */
   private isBlank(session: Session): boolean {
-    const boundary = this.ctx.agents.turnBoundaryOf(session)
-    return boundary.openTurnStartSeq === null && boundary.lastTurn === 0
+    return this.lifecycle.isBlank(session)
   }
 
   /** Without a roster, reuse cannot apply a named preset. */
@@ -437,26 +425,13 @@ export class ApiSessionAgentController {
   }
 
   private async createAgent(sessionId: SessionId, cwd: string, composition: ApiSessionComposition): Promise<Agent> {
-    try {
-      await mkdir(cwd, { recursive: true })
-    } catch (error: unknown) {
-      throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
-    }
-    return (await this.ctx.agents.create({
+    const handle = await this.lifecycle.createAgent({
       sessionId,
-      agentOptions: this.agentOptions(),
-      meta: {
-        cwd: await this.canonical(cwd),
-        ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),
-      },
-      setup: composition.setup,
-    })).agent
-  }
-
-  /** The canonical spelling of a project directory, which new headers record; see SessionHeader.cwd. */
-  private async canonical(cwd: string): Promise<string> {
-    const fs = this.ctx.get('fs')
-    return fs === undefined ? cwd : fs.processPath(await fs.resolve(cwd))
+      cwd,
+      composition,
+      ensureDirectory: true,
+    })
+    return handle.agent
   }
 
   /**
@@ -464,7 +439,7 @@ export class ApiSessionAgentController {
    * spelling such as a symlink whose canonical form the header records.
    */
   private async namesDirectory(recorded: string | undefined, requested: string): Promise<boolean> {
-    return recorded === requested || (recorded !== undefined && recorded === await this.canonical(requested))
+    return await this.lifecycle.namesDirectory(recorded, requested)
   }
 
   /**
@@ -472,13 +447,7 @@ export class ApiSessionAgentController {
    * @returns options whose provider, model, and reasoning effort are read from the default selection on each access.
    */
   agentOptions(): AgentOptions {
-    const defaults = this.ctx.agentDefaultModel
-    // A Session that records no selection or request follows default changes.
-    return {
-      get provider() { return defaults.currentSelection().provider },
-      get model() { return defaults.currentSelection().model },
-      get reasoningEffort() { return defaults.currentSelection().reasoningEffort },
-    }
+    return this.lifecycle.agentOptions()
   }
 
   /**
@@ -487,9 +456,6 @@ export class ApiSessionAgentController {
    * @returns the current preset, or undefined when the capability is absent.
    */
   presetForObservation(observation: SessionObservation): string | undefined {
-    if (observation.projections === undefined) {
-      throw new Error('api-session: Agent activation requires a projected Session observation')
-    }
-    return observation.projections.values.agentPreset ?? undefined
+    return this.lifecycle.presetForObservation(observation)
   }
 }

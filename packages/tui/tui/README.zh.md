@@ -117,23 +117,14 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 | 文件 | 角色 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：配置、TTY 校验、应用生命周期 |
-| [`src/lifecycle.ts`](src/lifecycle.ts) | Agent 等待、模型选择、历史回放、首次启动设置、布局、输入、退出 |
-| [`src/account-login.ts`](src/account-login.ts) | 带临时 loopback 回调服务的浏览器账号登录 |
-| [`src/components/onboarding.ts`](src/components/onboarding.ts) | 全屏账号/API Key/模型设置面板 |
-| [`src/components/account.ts`](src/components/account.ts) | `/account` 账号资料、钱包、重新登录与退出登录 dock |
-| [`src/update-check.ts`](src/update-check.ts) | 后台 Release 检查、安装渠道识别、版本排序与 `/update` notes |
+| [`src/lifecycle.ts`](src/lifecycle.ts) | Agent 等待、模型选择、历史回放、布局、输入、退出 |
 | [`src/transcript.ts`](src/transcript.ts) | 持久事件折叠、实时助手帧、过程分组与轮次折叠 |
 | [`src/presentation.ts`](src/presentation.ts) | 工作步骤展示模式、收起时机、折叠回复与过程摘要 |
 | [`src/components/`](src/components) | 横幅、页脚、编辑器、transcript 块、对话框 |
 | [`src/interactions.ts`](src/interactions.ts) | 在底部 dock 中呈现的问题与审批应答者 |
 | [`src/external-editor.ts`](src/external-editor.ts) | 在 `$VISUAL` / `$EDITOR` 中查看待评审计划 Markdown |
 | [`src/commands.ts`](src/commands.ts) | 编辑器提交、终端本地命令、命令目录 |
-| [`src/bash-mode.ts`](src/bash-mode.ts) | `!` 与 `!!` Bash 模式执行、流式输出与 `<user-bash-command>` 上下文封装 |
-| [`src/btw.ts`](src/btw.ts) | 临时 `/btw` 旁路提问循环、只读工具过滤与会话内回答历史 |
-| [`src/components/btw-card.ts`](src/components/btw-card.ts) | 编辑器上方的带框 `/btw` 卡片：实时工具行、展开/折叠、滚动与历史切换 |
 | [`src/handoff.ts`](src/handoff.ts) | `/resume` 与 `/sessions` 使用的应用外壳会话交接契约 |
-| [`src/new-session.ts`](src/new-session.ts) | `/new` 使用的应用外壳 `terminalSessionNew` 契约 |
-| [`src/rewind.ts`](src/rewind.ts) | `/rewind` 的用户轮次检查点提取与应用外壳 `terminalSessionRewind` 契约 |
 | [`src/model-selector.ts`](src/model-selector.ts) | 建议性模型目录与选择器 |
 | [`src/status.ts`](src/status.ts) | 来自会话投影的页脚数值 |
 | [`src/autocomplete.ts`](src/autocomplete.ts) | `/` 命令与 `@` 提及补全 |
@@ -172,7 +163,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Agent Teams 视图是终端本地视图。** teammate transcript 只读（不能驱动对话），任务板没有变更控件；创建、更新任务与发消息仍由 Team 工具和会话完成，`/config` 开关只保存根会话的模式。把 teammate 作为主会话打开仍属于 Web/Desktop 流程。
-- **preset 由组合包提供。** 终端本身只读取并切换已组装的 preset 注册表；随附的 `@deepseek-ai/dsh-tui-app` 组合包声明五个内置 preset，默认 `standard`。
+- **preset 与功能命令来自插件。** 终端本身只读取并切换已组装的 preset 注册表与通用 `ctx.terminalUi` seam；前置的 `@deepseek-ai/dsh-agent-realm` 组合包声明五个内置 preset，默认 `standard`，`@deepseek-ai/dsh-tui-app` 则挂载账号、插件管理、更新、配置、Bash、`/btw`、会话控制、stderr 提示与 Agent Teams 的终端功能插件。
 - **没有内联图片渲染。** 剪贴板中的图片、平台剪贴板助手报告的已复制图片文件以及以终端路径粘贴的图片文件都会经附件存储附加，其他文件与目录转为 `@路径` 引用；图片也可以通过 `@` 提及命名后附加。已附加或收到的图片块渲染为带标签的占位符，而不是像素。随附组合包不选择 PTC 模式。
 - **恢复需要启动器交接。** `/sessions` 与 `/resume` 通过应用外壳的 `terminalSessionHandoff` 替换进程；没有该能力的组合仍可列出会话，但不能切换，并会提示使用命令行。选择器显示记录的标题、工作区与 preset，不显示逐轮结果，也不提供全文搜索。
 - **贡献 seam，单一 dock。** 插件可通过 `ctx.terminalUi` 注册紧凑状态行、slash 命令，并打开一个底部 dock 组件；布局、输入路由与单一 dock 所有权仍由终端持有（问题、审批、`/config` 等内建界面共用该槽位）。

@@ -13,7 +13,9 @@ import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-package-manifest'
-import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import {
+  INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_BUNDLE_PREREQUISITES, PROFILE_TEMPLATES, RETIRED_BUNDLES,
+} from '@deepseek-ai/dsh-official-bundles'
 import { migrateCuaBundle } from './migrate-cua.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
@@ -797,6 +799,30 @@ function dropRetiredBundles(dir: string, manifest: ProfileManifest): ProfileMani
 }
 
 /**
+ * Insert missing prerequisite bundles before the bundles that depend on them,
+ * writing the manifest back only when it changed.
+ */
+function ensureBundlePrerequisites(dir: string, manifest: ProfileManifest): ProfileManifest {
+  const bundles = manifest.dsh?.profile?.bundles
+  if (bundles === undefined) return manifest
+  const next = [...bundles]
+  let changed = false
+  for (let index = 0; index < next.length; index += 1) {
+    const bundle = next[index]
+    if (bundle === undefined) continue
+    const prerequisite = PROFILE_BUNDLE_PREREQUISITES[bundle]
+    if (prerequisite === undefined || next.includes(prerequisite)) continue
+    next.splice(index, 0, prerequisite)
+    changed = true
+    index += 1
+  }
+  if (!changed) return manifest
+  const normalized = withBundles(manifest, next)
+  writeProfileManifest(dir, normalized)
+  return normalized
+}
+
+/**
  * Resolve a package's root directory from one anchor without depending on the
  * package exporting `./package.json` (`require.resolve` would need that):
  * probe the require resolution paths for a directory holding the named
@@ -926,6 +952,7 @@ export function loadProfile(
   }
   removeLinkProjections(dir)
   normalizeShippedProfile(name, dir, readProfileManifest(binName, dir))
+  ensureBundlePrerequisites(dir, readProfileManifest(binName, dir))
   return loadProfileDirectory(binName, dir, installAnchor, options)
 }
 

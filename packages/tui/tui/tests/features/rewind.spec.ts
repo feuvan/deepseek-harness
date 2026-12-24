@@ -8,7 +8,7 @@ import {
   type ToolCallId,
 } from '@deepseek-ai/dsh-llm'
 import { SessionId, SessionSeq, type Session } from '@deepseek-ai/dsh-session'
-import { formatBashContextMessage } from '../../src/bash-mode.ts'
+import { formatBashContextMessage } from '../../src/bash-context.ts'
 import { BottomList } from '../../src/bottom-list.ts'
 import { Banner } from '../../src/components/banner.ts'
 import { copy, setCopyLocale } from '../../src/copy.ts'
@@ -16,14 +16,15 @@ import { ModalHost, registerApprovalAnswerer, registerQuestionAnswerer } from '.
 import { DOUBLE_ESCAPE_WINDOW_MS, TerminalApp } from '../../src/lifecycle.ts'
 import { bindModelSelection } from '../../src/model-selection.ts'
 import { createPalette } from '../../src/palette.ts'
+import { SessionControlController } from '@deepseek-ai/dsh-tui-session-control/src/controller.ts'
+import { SESSION_REWIND_SERVICE } from '@deepseek-ai/dsh-tui-session-control/src/rewind.ts'
 import {
-  SESSION_REWIND_SERVICE,
   collectRewindCheckpoints,
-  isUnadoptableSessionHeader,
   resolveRewindArgument,
   type SessionRewind,
   type SessionRewindRequest,
-} from '../../src/rewind.ts'
+} from '@deepseek-ai/dsh-tui-session-control/src/rewind.ts'
+import { isUnadoptableSessionHeader } from '@deepseek-ai/dsh-session-lifecycle'
 import { createSession, mountSessions } from '../support/fakes.ts'
 import {
   agentDouble,
@@ -524,6 +525,7 @@ describe('TerminalApp /rewind and double-Esc integration', () => {
     const config = terminalConfig({ sessionId: session.id, screen: 'inline' })
     const app = new TerminalApp(ctx, config, exit.exit, () => owned.session)
     onTestFinished(() => { app.dispose() })
+    onTestFinished(new SessionControlController(ctx, app.createContribution()).install())
     app.start()
     await waitForScreen(owned.headless, 'dsh>')
 

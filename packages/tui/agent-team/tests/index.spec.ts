@@ -44,9 +44,10 @@ describe('tui-agent-team plugin', () => {
 
     apply(ctx)
     await waitFor(() => ui.strips.length === 1)
-    const { copy } = await import('../src/copy.ts')
 
-    expect(copy.team.membersTab).toBe('成员')
+    expect(ui.commands.get('team')?.description).toBe('智能体团队')
+    ui.setLocale('en')
+    expect(ui.commands.get('team')?.description).toBe('Agent Team')
     await ctx.fiber.dispose()
   })
 })

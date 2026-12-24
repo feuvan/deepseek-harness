@@ -8,9 +8,9 @@
  */
 
 import { matchesKey, truncateToWidth, type Component } from '@earendil-works/pi-tui'
-import { copy } from '../copy.ts'
-import { displayText } from '../display-text.ts'
+import { displayText } from '@deepseek-ai/dsh-tui/display-text'
 import type { Palette } from '../types.ts'
+import type { Copy } from '../copy.ts'
 
 /** Maximum transcript rows shown at once. */
 const MAX_VISIBLE = 10
@@ -18,6 +18,7 @@ const MAX_VISIBLE = 10
 /** A read-only scrolled transcript for one teammate Session. */
 export class TeamMemberPanel implements Component {
   private readonly palette: Palette
+  private readonly copy: Copy
   private readonly onClose: () => void
   private title = ''
   private lines: string[] = []
@@ -27,8 +28,9 @@ export class TeamMemberPanel implements Component {
    * @param palette - terminal style table.
    * @param onClose - returns to the Team panel.
    */
-  constructor(palette: Palette, onClose: () => void) {
+  constructor(palette: Palette, copy: Copy, onClose: () => void) {
     this.palette = palette
+    this.copy = copy
     this.onClose = onClose
   }
 
@@ -43,7 +45,7 @@ export class TeamMemberPanel implements Component {
    * @param lines - already formatted event lines.
    */
   setTranscript(name: string, lines: readonly string[]): void {
-    this.title = name === '' ? '' : copy.team.memberTitle(name)
+    this.title = name === '' ? '' : this.copy.team.memberTitle(name)
     this.lines = [...lines]
     this.offset = Math.max(0, this.lines.length - MAX_VISIBLE)
   }
@@ -96,16 +98,16 @@ export class TeamMemberPanel implements Component {
     const palette = this.palette
     const lines = [truncateToWidth(palette.heading(displayText(this.title)), width)]
     if (this.lines.length === 0) {
-      lines.push(palette.dim(truncateToWidth(`  ${copy.team.memberEmpty}`, width)))
+      lines.push(palette.dim(truncateToWidth(`  ${this.copy.team.memberEmpty}`, width)))
     } else {
       const visible = Math.min(MAX_VISIBLE, this.lines.length)
       const start = Math.max(0, Math.min(this.offset, this.lines.length - visible))
-      if (start > 0) lines.push(palette.dim(`  ↑ ${copy.moreRows(start)}`))
+      if (start > 0) lines.push(palette.dim(`  ↑ ${this.copy.moreRows(start)}`))
       for (const line of this.lines.slice(start, start + visible)) lines.push(truncateToWidth(line, width))
       const remaining = this.lines.length - (start + visible)
-      if (remaining > 0) lines.push(palette.dim(`  ↓ ${copy.moreRows(remaining)}`))
+      if (remaining > 0) lines.push(palette.dim(`  ↓ ${this.copy.moreRows(remaining)}`))
     }
-    lines.push(palette.dim(truncateToWidth(` ${copy.team.memberHint}`, width)))
+    lines.push(palette.dim(truncateToWidth(` ${this.copy.team.memberHint}`, width)))
     return lines
   }
 

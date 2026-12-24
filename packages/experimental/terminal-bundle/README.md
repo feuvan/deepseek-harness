@@ -25,7 +25,7 @@ Register six experimental terminal tools globally, plus two read-only tools for 
 <a id="use-this-package"></a>
 ## Use this package
 
-Open **Plugins → More** and switch on **Persistent terminals** below **Timeline**. The bundle also appears on the main Plugins list while enabled; switching it off keeps it in More. The [minimal preset](../../bundle/web-app/presets/minimal.patch.yml) loads its own persistent shell independently of this bundle.
+Open **Plugins → More** and switch on **Persistent terminals** below **Timeline**. The bundle also appears on the main Plugins list while enabled; switching it off keeps it in More. The [minimal preset](../../bundle/agent-realm/presets/minimal.patch.yml) loads its own persistent shell independently of this bundle.
 
 The built-in `chat` preset excludes all eight tools. The other built-in presets, including `minimal`, can use them when the bundle is enabled.
 

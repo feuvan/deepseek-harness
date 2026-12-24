@@ -41,6 +41,7 @@ session 组让对话持久保存，恢复已发布的日志格式，并使已提
 | [`session-persistence-sqlite/`](session-persistence-sqlite/README.zh.md) | SQLite 后端：以每个会话事件一行存储，支持 SQL 查询、旧版 JSONL 导入与并发读写协调 | 注册到 `ctx.sessionPersistence` |
 | [`session-checkpoint-policy/`](session-checkpoint-policy/README.zh.md) | 让模型请求、顶层工具副作用与已完成步骤在下一步动作前持久化 | 包装 `ctx.llm` 与 `ctx.tools` |
 | [`session-log-deepseek/`](session-log-deepseek/README.zh.md) | 把增量规范日志作为可选的官方 DeepSeek 请求元数据上传 | 贡献 `dsh_session_log` |
+| [`session-lifecycle/`](session-lifecycle/README.zh.md) | 共享 Host 辅助库：preset 组合、根 Agent 创建与恢复、目录同一性与可采纳性检查 | 库——无 ctx key |
 
 ### 投影
 

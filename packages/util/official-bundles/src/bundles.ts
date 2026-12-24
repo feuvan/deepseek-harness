@@ -12,10 +12,10 @@ export const PROFILE_TEMPLATES = {
     bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-acp-app'],
   },
   web: {
-    bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'],
+    bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-agent-realm', '@deepseek-ai/dsh-web-app'],
   },
   tui: {
-    bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-tui-app'],
+    bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-agent-realm', '@deepseek-ai/dsh-tui-app'],
   },
   headless: {
     bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'],
@@ -33,6 +33,17 @@ export const PROFILE_TEMPLATES = {
     bundles: ['@deepseek-ai/dsh-cua-mcp'],
   },
 } as const satisfies Record<string, ProfileTemplate>
+
+/**
+ * Bundles that must precede a surface bundle when a profile lists it. app-boot
+ * inserts a missing prerequisite immediately before the dependent bundle, so
+ * profiles created before the agent realm shipped receive the shared preset
+ * roster and Host rows without rewriting their other bundle entries.
+ */
+export const PROFILE_BUNDLE_PREREQUISITES: Readonly<Record<string, string>> = {
+  '@deepseek-ai/dsh-web-app': '@deepseek-ai/dsh-agent-realm',
+  '@deepseek-ai/dsh-tui-app': '@deepseek-ai/dsh-agent-realm',
+}
 
 /**
  * Installation-owned bundle tuples that an earlier release wrote into a shipped profile; app-boot replaces an exact

@@ -9,6 +9,12 @@
   ],
   "references": [
     {
+      "path": "../../tui/tui"
+    },
+    {
+      "path": "../../tui/session-control"
+    },
+    {
       "path": "../../../vendor/cordis"
     },
     {
@@ -46,6 +52,9 @@
     },
     {
       "path": "../../util/error"
+    },
+    {
+      "path": "../../session/session-lifecycle"
     }
   ]
 }

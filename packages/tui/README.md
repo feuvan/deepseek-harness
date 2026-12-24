@@ -26,6 +26,14 @@ This group owns the terminal surface of DeepSeek Harness. `dsh tui` boots the sh
 |---|---|---|
 | [`tui`](tui/README.md) | Full-screen terminal presentation plugin over the shared Agent, Session, tool, command, and interaction services | none (consumer only) |
 | [`agent-team`](agent-team/README.md) | Read-only Agent Teams surface: the compact team strip, the `/team` dock, and teammate transcripts over the terminal contribution seam | none (consumer only) |
+| [`account`](account/README.md) | First-run credential setup, DeepSeek account sign-in, and `/account` dock | none (consumer only) |
+| [`plugin-manager`](plugin-manager/README.md) | `/plugin` command and Session/Global plugin dock | none (consumer only) |
+| [`update`](update/README.md) | Background prebuilt release check and `/update` details | none (consumer only) |
+| [`config`](config/README.md) | `/config` tabbed settings dock over terminal controls | none (consumer only) |
+| [`bash`](bash/README.md) | Interactive `!` / `!!` Bash mode with host shell execution and context injection | none (consumer only) |
+| [`btw`](btw/README.md) | Ephemeral `/btw` side-question card and read-only question loop | none (consumer only) |
+| [`session-control`](session-control/README.md) | `/new`, `/sessions`, `/resume`, and `/rewind` over app-shell Session services | none (consumer only) |
+| [`stderr`](stderr/README.md) | Routes direct stderr lines into transcript notices while the terminal owns the screen | none (consumer only) |
 
 The shipped composition is [`@deepseek-ai/dsh-tui-app`](../bundle/tui-app/README.md); the headless terminal, screen projection, and PTY driver used by its tests live in [`terminal-snapshot`](../test-support/terminal-snapshot/README.md).
 
