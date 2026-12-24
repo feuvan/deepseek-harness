@@ -213,7 +213,6 @@ async function rewindOwnedAgent(
           },
         })
         nextHandle = await ctx.agents.createFromData(childData, {
-          mode: 'create',
           agentOptions,
           setup: async (agentCtx, agent) => {
             agent.inbox.clear()

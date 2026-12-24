@@ -142,6 +142,7 @@ export function agentDouble(options: AgentDoubleOptions): AgentDouble {
     followup: (message) => { received.push(messageText(message)); followups.push(messageText(message)) },
     steer: (message) => { received.push(messageText(message)); steered.push(messageText(message)) },
     inject: (message) => { injected.push(message) },
+    wake: () => {},
   }
   onTestFinished(async () => { await ctx.fiber.dispose() })
   return {

@@ -178,6 +178,7 @@ export function testAgent(options: TestAgentOptions): { agent: Agent; ctx: Conte
     followup: (message) => { received.push(message.content.map(block => block.type === 'text' ? block.text : '').join('')) },
     steer: (message) => { received.push(message.content.map(block => block.type === 'text' ? block.text : '').join('')) },
     inject: () => {},
+    wake: () => {},
   }
   return { agent, ctx }
 }

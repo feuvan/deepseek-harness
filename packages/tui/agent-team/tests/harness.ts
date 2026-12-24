@@ -250,6 +250,7 @@ function agentDouble(session: Session, status: AgentStatus, model: string): Agen
     followup: () => {},
     steer: () => {},
     inject: () => {},
+    wake: () => {},
   }
 }
 

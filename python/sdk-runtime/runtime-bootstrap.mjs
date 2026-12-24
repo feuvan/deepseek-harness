@@ -117,8 +117,9 @@ if (resource !== undefined) {
     if (existsSync(join(shared, 'runtime.json'))) {
       try {
         packageManager = await primaryPackageManager(shared)
-      } catch {
+      } catch (error) {
         // A discovered shared payload is optional; fall back to the PATH pnpm behavior on invalid or incomplete payloads.
+        void error
       }
     }
   }
