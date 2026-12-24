@@ -24134,7 +24134,7 @@ importers:
         specifier: workspace:*
         version: link:../../util/lazy-require
       '@earendil-works/pi-tui':
-        specifier: ^1.4.0
+        specifier: ^1.11.0
         version: 1.11.0
       '@xterm/headless':
         specifier: ^6.0.0
@@ -24235,7 +24235,7 @@ importers:
   packages/tui/agent-team:
     dependencies:
       '@earendil-works/pi-tui':
-        specifier: ^1.4.0
+        specifier: ^1.11.0
         version: 1.11.0
     devDependencies:
       '@deepseek-ai/cordis':
@@ -24296,7 +24296,7 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@earendil-works/pi-tui':
-        specifier: ^1.4.0
+        specifier: ^1.11.0
         version: 1.11.0
       diff:
         specifier: ^9.0.0

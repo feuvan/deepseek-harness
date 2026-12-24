@@ -39,7 +39,7 @@
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "@earendil-works/pi-tui": "^1.4.0",
+    "@earendil-works/pi-tui": "^1.11.0",
     "diff": "^9.0.0",
     "highlight.js": "^11.12.0"
   },

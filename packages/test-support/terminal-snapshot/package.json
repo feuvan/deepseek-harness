@@ -31,7 +31,7 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-lazy-require": "workspace:*",
-    "@earendil-works/pi-tui": "^1.4.0",
+    "@earendil-works/pi-tui": "^1.11.0",
     "@xterm/headless": "^6.0.0",
     "node-pty": "1.2.0-beta.15"
   },
