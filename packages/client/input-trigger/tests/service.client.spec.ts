@@ -1093,6 +1093,16 @@ describe('arbitrate', () => {
     expect(controller.menu.getSnapshot().highlight).toEqual({ source: 'command', index: 0 })
   })
 
+  it('pageUp/pageDown move the highlight by a page and are consumed', async () => {
+    const { controller } = await menuBench()
+    expect(controller.arbitrate('pageDown', false)).toBe('consumed')
+    expect(controller.menu.getSnapshot().highlight).toEqual({ source: 'command', index: 1 })
+    expect(controller.arbitrate('pageDown', false)).toBe('consumed')
+    expect(controller.menu.getSnapshot().highlight).toEqual({ source: 'command', index: 1 })
+    expect(controller.arbitrate('pageUp', false)).toBe('consumed')
+    expect(controller.menu.getSnapshot().highlight).toEqual({ source: 'command', index: 0 })
+  })
+
   it('hover parks the shared highlight; disposed controllers ignore it', async () => {
     const { controller } = await menuBench()
     controller.hover('command', 1)
@@ -1242,7 +1252,7 @@ describe('arbitrate', () => {
 
   it('IME composition passes every key untouched', async () => {
     const { controller } = await menuBench()
-    for (const key of ['up', 'down', 'enter', 'escape', 'tab'] as const) {
+    for (const key of ['up', 'down', 'pageUp', 'pageDown', 'enter', 'escape', 'tab'] as const) {
       expect(controller.arbitrate(key, true)).toBe('pass')
     }
     expect(controller.menu.getSnapshot().open).toBe(true)
@@ -1253,6 +1263,8 @@ describe('arbitrate', () => {
     const { controller } = controllerBench([cmd.source])
     expect(controller.arbitrate('enter', false)).toBe('pass')
     expect(controller.arbitrate('tab', false)).toBe('pass')
+    expect(controller.arbitrate('pageUp', false)).toBe('pass')
+    expect(controller.arbitrate('pageDown', false)).toBe('pass')
     // Open with the only group still pending: nothing to pick yet.
     controller.track('/g', 2, { tier: 'plain' }, 1)
     expect(controller.arbitrate('enter', false)).toBe('pass')

@@ -37,7 +37,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-[服务](src/client/service.ts) 为每个会话绑定解析一个[控制器](src/client/controller.ts)。控制器跟踪光标、取消已被取代的候选请求，并把选择交给对应来源。只有草稿仍匹配选中范围时，输入框才应用编辑。
+[服务](src/client/service.ts) 为每个会话绑定解析一个[控制器](src/client/controller.ts)。控制器跟踪光标、取消已被取代的候选请求，并把选择交给对应来源。菜单归约器按行循环移动高亮，并按页移动且在两端停住。只有草稿仍匹配选中范围时，输入框才应用编辑。
 
 </details>
 

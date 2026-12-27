@@ -23,7 +23,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-`/config` opens the dock; Tab/←/→ switch sections, ↑/↓ scroll, Enter activates a row, `/` searches, and Esc closes. The command requires a bound root Agent and a composition exposing the terminal controls.
+`/config` opens the dock; Tab/←/→ switch sections, ↑/↓ and PageUp/PageDown scroll (also while filtering), Enter activates a row, `/` searches, and Esc closes. The command requires a bound root Agent and a composition exposing the terminal controls.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

@@ -649,14 +649,7 @@ export class ConfigPanel implements Component {
         this.activateCurrent()
         return
       }
-      if (matchesKey(data, 'up')) {
-        this.moveCursor(-1)
-        return
-      }
-      if (matchesKey(data, 'down')) {
-        this.moveCursor(1)
-        return
-      }
+      if (this.moveByKey(data)) return
       if (matchesKey(data, 'backspace')) {
         this.query = this.query.slice(0, -1)
         this.cursor = 0
@@ -686,22 +679,7 @@ export class ConfigPanel implements Component {
       this.switchSection(-1)
       return
     }
-    if (matchesKey(data, 'up')) {
-      this.moveCursor(-1)
-      return
-    }
-    if (matchesKey(data, 'down')) {
-      this.moveCursor(1)
-      return
-    }
-    if (matchesKey(data, 'pageUp')) {
-      this.pageCursor(-1)
-      return
-    }
-    if (matchesKey(data, 'pageDown')) {
-      this.pageCursor(1)
-      return
-    }
+    if (this.moveByKey(data)) return
     if (matchesKey(data, 'enter')) {
       this.activateCurrent()
       return
@@ -803,6 +781,19 @@ export class ConfigPanel implements Component {
     const count = this.activeRows().length
     if (count === 0) return
     this.cursor = (this.cursor + delta + count) % count
+  }
+
+  /**
+   * Apply an arrow or page navigation key to the row cursor.
+   * @param data - raw terminal input.
+   * @returns whether the key was a movement key.
+   */
+  private moveByKey(data: string): boolean {
+    if (matchesKey(data, 'up')) { this.moveCursor(-1); return true }
+    if (matchesKey(data, 'down')) { this.moveCursor(1); return true }
+    if (matchesKey(data, 'pageUp')) { this.pageCursor(-1); return true }
+    if (matchesKey(data, 'pageDown')) { this.pageCursor(1); return true }
+    return false
   }
 
   /**

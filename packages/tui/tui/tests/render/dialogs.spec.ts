@@ -114,6 +114,20 @@ describe('QuestionPanel single-select', () => {
     expect(rendered(panel)[3]).toBe(' ❯ alpha')
   })
 
+  it('pages long option lists with PageDown and PageUp and clamps at the ends', () => {
+    const options = Array.from({ length: 20 }, (_, index) => ({ label: `option-${String(index)}` }))
+    const { panel } = questionPanel([singleQuestion({ options })])
+
+    panel.handleInput(KEY.pageDown)
+    expect(rendered(panel)).toContain(' ❯ option-8')
+    panel.handleInput(KEY.pageDown)
+    expect(rendered(panel)).toContain(' ❯ option-16')
+    panel.handleInput(KEY.pageUp)
+    expect(rendered(panel)).toContain(' ❯ option-8')
+    panel.handleInput(KEY.pageUp)
+    expect(rendered(panel)).toContain(' ❯ option-0')
+  })
+
   it('selects an option by its digit shortcut', () => {
     const { panel, answers } = questionPanel([singleQuestion()])
     panel.handleInput('2')

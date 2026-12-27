@@ -240,6 +240,61 @@ describe('menuReduce move', () => {
   })
 })
 
+describe('menuReduce page', () => {
+  function paged(count = 12): MenuState {
+    let s = open(['command'])
+    s = menuReduce(s, {
+      type: 'source-settled',
+      generation: 1,
+      source: 'command',
+      items: Array.from({ length: count }, (_, index) => item(`item-${String(index)}`)),
+    })
+    return s
+  }
+
+  it('moves by eight ready items and clamps at both ends', () => {
+    let s = paged()
+    s = menuReduce(s, { type: 'page', dir: 1 })
+    expect(s.highlight).toEqual({ source: 'command', index: 8 })
+    s = menuReduce(s, { type: 'page', dir: 1 })
+    expect(s.highlight).toEqual({ source: 'command', index: 11 })
+    s = menuReduce(s, { type: 'page', dir: 1 })
+    expect(s.highlight).toEqual({ source: 'command', index: 11 })
+    s = menuReduce(s, { type: 'page', dir: -1 })
+    expect(s.highlight).toEqual({ source: 'command', index: 3 })
+    s = menuReduce(s, { type: 'page', dir: -1 })
+    expect(s.highlight).toEqual({ source: 'command', index: 0 })
+    expect(menuReduce(s, { type: 'page', dir: -1 })).toBe(s)
+  })
+
+  it('pages across groups without wrapping', () => {
+    let s = open(['command', 'skill'])
+    s = menuReduce(s, {
+      type: 'source-settled', generation: 1, source: 'command',
+      items: Array.from({ length: 6 }, (_, index) => item(`cmd-${String(index)}`)),
+    })
+    s = menuReduce(s, {
+      type: 'source-settled', generation: 1, source: 'skill',
+      items: Array.from({ length: 6 }, (_, index) => item(`skill-${String(index)}`)),
+    })
+    s = menuReduce(s, { type: 'page', dir: 1 })
+    expect(s.highlight).toEqual({ source: 'skill', index: 2 })
+  })
+
+  it('enters from a null highlight at either end', () => {
+    const base = { ...paged(), highlight: null }
+    expect(menuReduce(base, { type: 'page', dir: 1 }).highlight).toEqual({ source: 'command', index: 0 })
+    expect(menuReduce(base, { type: 'page', dir: -1 }).highlight).toEqual({ source: 'command', index: 11 })
+  })
+
+  it('is a no-op reference when closed or without ready positions', () => {
+    const closed = menuReduce(paged(), { type: 'close' })
+    expect(menuReduce(closed, { type: 'page', dir: 1 })).toBe(closed)
+    const pending = open(['command'])
+    expect(menuReduce(pending, { type: 'page', dir: 1 })).toBe(pending)
+  })
+})
+
 describe('menuReduce hover', () => {
   it('parks the highlight on the hovered ready item', () => {
     const s = menuReduce(ready(), { type: 'hover', source: 'skill', index: 0 })

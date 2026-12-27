@@ -34,6 +34,9 @@ const DEFAULT_PANEL_MAX_ROWS = 28
 /** Minimum rows reserved for a scrollable plan detail viewport inside its border rules. */
 const MIN_PLAN_VIEWPORT_ROWS = 3
 
+/** Option rows crossed by one PageUp/PageDown press in a question or plan action list. */
+const QUESTION_PAGE_ROWS = 8
+
 /** Optional terminal capabilities wired into a plan-review question panel. */
 export interface QuestionPanelOptions {
   /**
@@ -277,6 +280,16 @@ export class QuestionPanel implements Component {
     }
     if (matchesKey(data, 'down') || data === 'j') {
       this.cursor = (this.cursor + 1) % this.rowCount()
+      this.error = undefined
+      return
+    }
+    if (matchesKey(data, 'pageUp')) {
+      this.cursor = Math.max(0, this.cursor - QUESTION_PAGE_ROWS)
+      this.error = undefined
+      return
+    }
+    if (matchesKey(data, 'pageDown')) {
+      this.cursor = Math.min(this.rowCount() - 1, this.cursor + QUESTION_PAGE_ROWS)
       this.error = undefined
       return
     }

@@ -86,6 +86,9 @@ export async function loadTuiModelCatalog(ctx: Context): Promise<TuiModelCatalog
 /** The effort choice of one row: an adapter effort id, or the provider/default behavior. */
 type EffortChoice = string | undefined
 
+/** Model rows crossed by one PageUp/PageDown press. */
+const PAGE_ROWS = 8
+
 /**
  * List the reasoning-effort choices of one model in adapter order.
  * @param row - model row.
@@ -194,6 +197,14 @@ export class ModelSelectorPanel implements Component {
     }
     if (matchesKey(data, 'down')) {
       if (rows.length > 0) this.index = (this.index + 1) % rows.length
+      return
+    }
+    if (matchesKey(data, 'pageUp')) {
+      if (rows.length > 0) this.index = Math.max(0, Math.min(this.index, rows.length - 1) - PAGE_ROWS)
+      return
+    }
+    if (matchesKey(data, 'pageDown')) {
+      if (rows.length > 0) this.index = Math.min(rows.length - 1, Math.min(this.index, rows.length - 1) + PAGE_ROWS)
       return
     }
     if (matchesKey(data, 'ctrl+t')) {

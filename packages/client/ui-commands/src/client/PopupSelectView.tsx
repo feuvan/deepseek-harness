@@ -93,6 +93,14 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
         ev.preventDefault()
         popup.move(-1)
         return
+      case 'PageDown':
+        ev.preventDefault()
+        popup.page(1)
+        return
+      case 'PageUp':
+        ev.preventDefault()
+        popup.page(-1)
+        return
       case 'Enter':
         ev.preventDefault()
         void popup.select(state.active)

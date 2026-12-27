@@ -23,7 +23,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-`/plugin` 打开插件 dock；`/plugin global` 查看组合包；`/plugin add|remove|enable|disable <target>` 执行单次管理操作。该命令需要组合提供 `ctx.pluginManager`。
+`/plugin` 打开插件 dock；↑/↓ 与 PageUp/PageDown 移动选择，Enter 切换行，Tab 切换标签页。`/plugin global` 查看组合包；`/plugin add|remove|enable|disable <target>` 执行单次管理操作。该命令需要组合提供 `ctx.pluginManager`。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

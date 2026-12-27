@@ -144,6 +144,38 @@ describe('keymap keydown routing', () => {
     expect(arbitrate).toHaveBeenLastCalledWith('tabBack', false)
   })
 
+  it('routes unmodified PageUp/PageDown through arbitration and leaves modified keys to the browser', () => {
+    const editor = createEditor({ namespace: 'keymap-paging', onError: (event) => { throw event } })
+    const root = document.createElement('div')
+    root.contentEditable = 'true'
+    document.body.appendChild(root)
+    onTestFinished(() => { editor.setRootElement(null); root.remove() })
+    editor.setRootElement(root)
+    onTestFinished(registerPlainText(editor))
+    const arbitrate = vi.fn<(key: string, composing: boolean) => 'consumed' | 'pick-highlighted' | 'pass'>()
+      .mockReturnValueOnce('consumed')
+      .mockReturnValue('pass')
+    onTestFinished(registerComposerKeymap(editor, {
+      arbitrate, space: () => false, dismissPopup: () => {}, recallHistory: () => false, canSubmit: () => true,
+      submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
+    }))
+
+    expect(fireEvent.keyDown(root, { key: 'PageDown' })).toBe(false)
+    expect(arbitrate).toHaveBeenCalledWith('pageDown', false)
+    expect(fireEvent.keyDown(root, { key: 'PageUp' })).toBe(true)
+    expect(arbitrate).toHaveBeenLastCalledWith('pageUp', false)
+    arbitrate.mockClear()
+    for (const init of [
+      { key: 'PageDown', shiftKey: true },
+      { key: 'PageDown', altKey: true },
+      { key: 'PageDown', ctrlKey: true },
+      { key: 'PageDown', metaKey: true },
+    ]) {
+      expect(fireEvent.keyDown(root, init)).toBe(true)
+    }
+    expect(arbitrate).not.toHaveBeenCalled()
+  })
+
   describe('Home and End', () => {
     function lineBoundaryBench(platform: string) {
       const descriptor = Object.getOwnPropertyDescriptor(navigator, 'platform')

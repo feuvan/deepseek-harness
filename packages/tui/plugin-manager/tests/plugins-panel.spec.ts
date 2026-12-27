@@ -22,6 +22,19 @@ const rows: readonly PluginPanelRow[] = [
 
 const view: PluginPanelView = { tab: 'session', rows }
 
+function manyRows(count: number): PluginPanelRow[] {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `bundle:${String(index)}`,
+    kind: 'bundle' as const,
+    target: String(index),
+    label: `Bundle ${String(index)}`,
+    enabled: index % 2 === 0,
+    readOnly: false,
+    value: index % 2 === 0 ? copy.plugin.on : copy.plugin.off,
+    ...(index === 0 ? { marker: copy.plugin.optional } : {}),
+  }))
+}
+
 describe('PluginPanel', () => {
   it('renders tabs, rows, values, and the key hint', () => {
     const { panel } = fixture()
@@ -73,6 +86,8 @@ describe('PluginPanel', () => {
     const { panel } = fixture()
     expect(panel.render(80).join('\n')).toContain(copy.plugin.loading)
     panel.setView({ tab: 'global', rows: [], status: 'done' })
+    expect(panel.handleInput('\u001b[5~')).toBe(true)
+    expect(panel.handleInput('\u001b[6~')).toBe(true)
     expect(panel.render(80).join('\n')).toContain('done')
     panel.setView({ tab: 'session', rows: [], error: 'failed' })
     expect(panel.render(80).join('\n')).toContain('failed')
@@ -81,20 +96,27 @@ describe('PluginPanel', () => {
 
   it('keeps the selected row inside a long list', () => {
     const { panel } = fixture()
-    const many = Array.from({ length: 20 }, (_, index) => ({
-      id: `bundle:${String(index)}`,
-      kind: 'bundle' as const,
-      target: String(index),
-      label: `Bundle ${String(index)}`,
-      enabled: index % 2 === 0,
-      readOnly: false,
-      value: index % 2 === 0 ? copy.plugin.on : copy.plugin.off,
-      ...(index === 0 ? { marker: copy.plugin.optional } : {}),
-    }))
+    const many = manyRows(20)
     panel.setView({ tab: 'global', rows: many })
     for (let index = 0; index < 15; index += 1) panel.handleInput('\x1b[B')
     const lines = panel.render(80)
     expect(lines.some(line => line.includes('Bundle 15'))).toBe(true)
     expect(lines.some(line => line.includes(copy.plugin.optional))).toBe(false)
+  })
+
+  it('pages through long lists with PageUp and PageDown', () => {
+    const { panel, actions } = fixture()
+    const many = manyRows(20)
+    panel.setView({ tab: 'global', rows: many })
+
+    panel.handleInput('\u001b[6~')
+    panel.handleInput('\r')
+    expect(actions.toggle).toHaveBeenLastCalledWith(many[10])
+    panel.handleInput('\u001b[6~')
+    panel.handleInput('\r')
+    expect(actions.toggle).toHaveBeenLastCalledWith(many[19])
+    panel.handleInput('\u001b[5~')
+    panel.handleInput('\r')
+    expect(actions.toggle).toHaveBeenLastCalledWith(many[9])
   })
 })

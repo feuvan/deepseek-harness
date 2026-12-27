@@ -104,6 +104,9 @@ function menuButtons(container: HTMLElement | null): HTMLButtonElement[] {
   return Array.from(container?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
 }
 
+/** Row distance of one PageUp/PageDown when the menu declares no visible-row cap. */
+const DEFAULT_PAGE_ROWS = 8
+
 /** One data row, with its pointer, focus, and activation handlers bound to that entry. */
 function MenuEntryRow({ entry, reserveIcon, selected, selection, submenu, onSelect }: {
   readonly entry: MenuItem
@@ -155,7 +158,7 @@ function MenuEntryRow({ entry, reserveIcon, selected, selection, submenu, onSele
  * @param props.isExternalTrigger - recognizes external controls whose pointer presses should not dismiss;
  * omitted, every press outside the anchor and menu panels dismisses.
  * @param props.autoFocus - focus the first focusable row on open when `search` is omitted.
- * With `search`, the search settings determine initial focus. Arrow keys navigate either way.
+ * With `search`, the search settings determine initial focus. Arrow, PageUp, PageDown, Home, and End keys navigate either way.
  * @param props.open - whether the list is showing (owner-controlled).
  * @param props.anchor - the trigger element (rendered in place).
  * @param props.items - selectable data rows and optional separators (default none; with no `children` either, the list is empty).
@@ -515,7 +518,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       }
       // Resume keyboard navigation from the last attempted row. An unfocusable row can leave
       // activeElement unchanged and trap the next arrow key in a loop.
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) return
       if (inSearch && (e.key === 'Home' || e.key === 'End')) return
       const list = submenuEvents.current.activeList(focused)
       if (list === null || !anchored) return
@@ -523,10 +526,16 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       if (buttons.length === 0) return
       const index = buttons.indexOf(focused as HTMLButtonElement)
       const from = index >= 0 ? index : inSearch || onClearSearch ? null : walkIndex.current
+      const page = maxVisibleRows ?? DEFAULT_PAGE_ROWS
+      const edge = (direction: 1 | -1): number => from === null
+        ? (direction === 1 ? 0 : buttons.length - 1)
+        : Math.max(0, Math.min(buttons.length - 1, from + direction * page))
       const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
-        : from === null
-          ? (e.key === 'ArrowDown' ? 0 : buttons.length - 1)
-          : (from + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
+        : e.key === 'PageDown' ? edge(1)
+          : e.key === 'PageUp' ? edge(-1)
+            : from === null
+              ? (e.key === 'ArrowDown' ? 0 : buttons.length - 1)
+              : (from + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
       e.preventDefault()
       walkIndex.current = next
       buttons[next]?.focus()

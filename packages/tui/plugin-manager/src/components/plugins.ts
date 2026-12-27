@@ -131,6 +131,16 @@ export class PluginPanel implements Component {
       this.actions.requestRender()
       return true
     }
+    if (matchesKey(data, 'pageUp')) {
+      if (this.view.rows.length > 0) this.index = Math.max(0, this.index - this.visibleRows)
+      this.actions.requestRender()
+      return true
+    }
+    if (matchesKey(data, 'pageDown')) {
+      if (this.view.rows.length > 0) this.index = Math.min(this.view.rows.length - 1, this.index + this.visibleRows)
+      this.actions.requestRender()
+      return true
+    }
     if (matchesKey(data, 'enter')) {
       const row = this.view.rows[this.index]
       if (row !== undefined && !row.readOnly) this.actions.toggle(row)

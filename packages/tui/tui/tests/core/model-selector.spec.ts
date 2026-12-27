@@ -218,8 +218,32 @@ describe('ModelSelectorPanel navigation', () => {
     typeText(panel, 'zzz')
     panel.handleInput('\x1b[A')
     panel.handleInput('\x1b[B')
+    panel.handleInput('\u001b[5~')
+    panel.handleInput('\u001b[6~')
     expect(selected).toEqual([])
     expect(rendered(panel)).toContain('no matching models')
+  })
+
+  it('pages with PageUp and PageDown and clamps at the ends', () => {
+    const rows: TuiModelRow[] = Array.from({ length: 12 }, (_, index) => ({
+      provider: 'gamma',
+      providerName: 'Gamma',
+      model: `m-${String(index)}`,
+      name: `Model ${String(index)}`,
+      efforts: [],
+    }))
+    const { panel, selected } = selector({ rows })
+
+    panel.handleInput('\u001b[6~')
+    expect(rendered(panel)).toContain('❯ gamma/m-8 ')
+    panel.handleInput('\u001b[6~')
+    expect(rendered(panel)).toContain('❯ gamma/m-11 ')
+    panel.handleInput('\u001b[5~')
+    expect(rendered(panel)).toContain('❯ gamma/m-3 ')
+    panel.handleInput('\u001b[5~')
+    expect(rendered(panel)).toContain('❯ gamma/m-0 ')
+    panel.handleInput('\r')
+    expect(selected).toEqual([{ provider: 'gamma', model: 'm-0' }])
   })
 })
 

@@ -23,7 +23,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-`/plugin` opens the plugin dock; `/plugin global` opens bundles; `/plugin add|remove|enable|disable <target>` runs one management operation. The command requires a composition that provides `ctx.pluginManager`.
+`/plugin` opens the plugin dock; Up/Down and PageUp/PageDown move the selection, Enter toggles a row, and Tab switches tabs. `/plugin global` opens bundles; `/plugin add|remove|enable|disable <target>` runs one management operation. The command requires a composition that provides `ctx.pluginManager`.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

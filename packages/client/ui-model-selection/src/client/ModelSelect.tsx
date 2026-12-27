@@ -39,6 +39,9 @@ const ROOT_PANE: Pane = { kind: 'root' }
 const MODEL_PANE: DrilledPane = { kind: 'model' }
 const EFFORT_PANE: DrilledPane = { kind: 'effort' }
 
+/** Model rows crossed by one PageUp/PageDown press in the searchable model pane. */
+const MODEL_PAGE_ROWS = 8
+
 // DeepSeek's own routes accept `off` in requests, but conversations with thinking
 // disabled give poor results, so the seat offers it only as the model's default.
 const OFF_HIDDEN_PROVIDERS: ReadonlySet<string> = new Set(['deepseek-account', 'deepseek-official'])
@@ -305,11 +308,17 @@ export function ModelSelect(
       close(true)
       return
     }
-    if (pane.kind === 'model' && showSearch && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    if (pane.kind === 'model' && showSearch
+      && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'PageDown' || event.key === 'PageUp')) {
       event.preventDefault()
       if (!busy && visibleModels.length > 0) {
-        const direction = event.key === 'ArrowDown' ? 1 : -1
-        setHighlightedIndex((activeModelIndex + direction + visibleModels.length) % visibleModels.length)
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          const direction = event.key === 'ArrowDown' ? 1 : -1
+          setHighlightedIndex((activeModelIndex + direction + visibleModels.length) % visibleModels.length)
+        } else {
+          const direction = event.key === 'PageDown' ? 1 : -1
+          setHighlightedIndex(Math.max(0, Math.min(visibleModels.length - 1, activeModelIndex + direction * MODEL_PAGE_ROWS)))
+        }
         searchRef.current?.focus()
       }
       return

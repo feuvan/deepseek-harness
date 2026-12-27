@@ -956,6 +956,23 @@ describe('ConfigPanel rendering', () => {
     expect(harness.activations.map(row => row.label)).toEqual(['alpha'])
   })
 
+  it('pages filtered search results with PageDown and PageUp', () => {
+    const harness = panelFor({ rows: manyRows('model', 20), visibleRows: 5, color: true })
+    const panel = harness.panel
+    panel.handleInput('/')
+    panel.handleInput('r')
+
+    expect(selected(panel, 'row-00')).toBe(true)
+    panel.handleInput(PAGE_DOWN)
+    expect(selected(panel, 'row-05')).toBe(true)
+    panel.handleInput(PAGE_DOWN)
+    expect(selected(panel, 'row-10')).toBe(true)
+    panel.handleInput(PAGE_UP)
+    expect(selected(panel, 'row-05')).toBe(true)
+    panel.handleInput(PAGE_UP)
+    expect(selected(panel, 'row-00')).toBe(true)
+  })
+
   it('activates the filtered row with Enter and shows no matches', () => {
     const harness = panelFor({ rows: [actionRow('alpha', () => {}), actionRow('beta', () => {})] })
     const panel = harness.panel

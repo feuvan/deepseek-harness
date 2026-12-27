@@ -1170,6 +1170,26 @@ describe('ModelSelect search', () => {
     expect(trigger.hasAttribute('data-selection-focus')).toBe(true)
   })
 
+  it('moves the model highlight by a page with PageUp/PageDown and clamps at the ends', () => {
+    const directory = createSnapshotStore(state({ groups: modelGroups(12) }))
+    render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available directory={directory}
+      load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: /选择模型/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^模型/ }))
+    const search = screen.getByRole('searchbox')
+    const rows = screen.getAllByRole('menuitemradio')
+    expect(rows).toHaveLength(12)
+    expect(search.getAttribute('aria-activedescendant')).toBe(rows[0]!.id)
+    expect(fireEvent.keyDown(search, { key: 'PageDown' })).toBe(false)
+    expect(search.getAttribute('aria-activedescendant')).toBe(rows[8]!.id)
+    fireEvent.keyDown(search, { key: 'PageDown' })
+    expect(search.getAttribute('aria-activedescendant')).toBe(rows[11]!.id)
+    fireEvent.keyDown(search, { key: 'PageUp' })
+    expect(search.getAttribute('aria-activedescendant')).toBe(rows[3]!.id)
+    fireEvent.keyDown(search, { key: 'PageUp' })
+    expect(search.getAttribute('aria-activedescendant')).toBe(rows[0]!.id)
+  })
+
   it('filters model names fuzzily, hides empty groups, clears on reopening, and selects a result', async () => {
     const directory = createSnapshotStore(state({ groups: [
       ...modelGroups(4),

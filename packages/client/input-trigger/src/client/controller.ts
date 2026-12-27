@@ -251,6 +251,14 @@ export class InputTriggerController {
         this.reduce({ type: 'move', dir: 1 })
         return 'consumed'
       }
+      case 'pageUp': {
+        this.reduce({ type: 'page', dir: -1 })
+        return 'consumed'
+      }
+      case 'pageDown': {
+        this.reduce({ type: 'page', dir: 1 })
+        return 'consumed'
+      }
       case 'escape':
       case 'tabBack': {
         // Escape leaves, and Shift+Tab leaves with it: the exit gesture never

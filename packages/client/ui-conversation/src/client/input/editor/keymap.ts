@@ -220,7 +220,7 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
   }
   const recentlyComposing = (): boolean => composing || Date.now() < composingUntil
 
-  const arrow = (key: ArbitrateKey) => (event: KeyboardEvent | null): boolean => {
+  const arbitrate = (key: ArbitrateKey) => (event: KeyboardEvent | null): boolean => {
     const inComposition = event !== null && isComposingEvent(event, recentlyComposing)
     if (handlers.arbitrate(key, inComposition) !== 'pass') {
       event?.preventDefault()
@@ -232,7 +232,7 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
   // An unmodified arrow the menu passes may recall prompts only with
   // the caret at the draft end; the handler decides whether recall applies.
   const history = (key: 'up' | 'down') => (event: KeyboardEvent): boolean => {
-    if (arrow(key)(event)) return true
+    if (arbitrate(key)(event)) return true
     if (isComposingEvent(event, recentlyComposing)
       || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false
     if (!$caretAtDraftEnd(editor)) return false
@@ -255,6 +255,10 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
     }),
     editor.registerCommand(KEY_DOWN_COMMAND, (event) => {
       if (moveToLineBoundary(editor, event, recentlyComposing)) return true
+      if ((event.key === 'PageUp' || event.key === 'PageDown')
+        && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        if (arbitrate(event.key === 'PageUp' ? 'pageUp' : 'pageDown')(event)) return true
+      }
       if (!isApplePlatform() || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false
       const key = event.key.toLowerCase()
       if (key === 'a') return moveBeforeQuote(editor, event)
@@ -274,7 +278,7 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
     // consuming the draft.
     editor.registerCommand(
       KEY_TAB_COMMAND,
-      event => arrow(event.shiftKey ? 'tabBack' : 'tab')(event),
+      event => arbitrate(event.shiftKey ? 'tabBack' : 'tab')(event),
       COMMAND_PRIORITY_CRITICAL,
     ),
     editor.registerCommand(KEY_ESCAPE_COMMAND, (event) => {

@@ -211,6 +211,25 @@ describe('PopupSelectView', () => {
     expect(fireEvent.keyDown(search, { key: 'ArrowRight' })).toBe(true)
   })
 
+  it('PageUp/PageDown move the filtered highlight by a page and clamp at the ends', async () => {
+    const options: SelectOption[] = Array.from({ length: 12 }, (_, index) => ({
+      id: `option-${String(index)}`,
+      label: `Option ${String(index)}`,
+    }))
+    const { search } = await mountOpen({ options: () => Promise.resolve(options) })
+    const selectedIndex = (): number => screen.getAllByRole('option')
+      .findIndex(option => option.getAttribute('aria-selected') === 'true')
+    expect(selectedIndex()).toBe(0)
+    expect(fireEvent.keyDown(search, { key: 'PageDown' })).toBe(false)
+    expect(selectedIndex()).toBe(8)
+    fireEvent.keyDown(search, { key: 'PageDown' })
+    expect(selectedIndex()).toBe(11)
+    fireEvent.keyDown(search, { key: 'PageUp' })
+    expect(selectedIndex()).toBe(3)
+    fireEvent.keyDown(search, { key: 'PageUp' })
+    expect(selectedIndex()).toBe(0)
+  })
+
   it('Tab accepts the highlighted row like Enter; Shift+Tab dismisses like Escape', async () => {
     const onSelect = vi.fn()
     const leaving = await mountOpen({ onSelect })

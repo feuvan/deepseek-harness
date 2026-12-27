@@ -67,7 +67,7 @@ kind: "package-reference"
 
 ### 插件管理
 
-`/plugin` 打开插件 dock。**本会话** tab 列出当前会话挂载的插件组件，Enter 通过 profile 插件管理器切换；**全局** tab 列出已安装的 profile 组合包（包括随附的可选组合包），Enter 启用或停用。Tab 切换 tab，`r` 重新加载，Esc 关闭。`/plugin add <spec>`、`/plugin remove <name>`、`/plugin enable|disable <name>` 可从命令行管理 profile；需要重启的变更会明确提示。
+`/plugin` 打开插件 dock。**本会话** tab 列出当前会话挂载的插件组件，↑/↓ 与 PageUp/PageDown 移动选择，Enter 通过 profile 插件管理器切换；**全局** tab 列出已安装的 profile 组合包（包括随附的可选组合包），Enter 启用或停用。Tab 切换 tab，`r` 重新加载，Esc 关闭。`/plugin add <spec>`、`/plugin remove <name>`、`/plugin enable|disable <name>` 可从命令行管理 profile；需要重启的变更会明确提示。
 
 预构建的 `dsh-tui` wrapper 会把首个参数为 `plugin` 的调用转交给与 `dsh plugin` 相同的 profile 插件 CLI。默认操作 `tui` profile；传 `--profile <name>` 可管理其他 profile。`plugin` 之后的参数会原样转发给 pnpm：
 
@@ -92,7 +92,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 
 `/sessions` 在底部 dock 中打开已存会话选择器，按创建时间从新到旧列出所有工作区的顶层会话；有 projection 或其持久缓存时显示记录的标题，并列出会话 id、工作区与 agent preset。Enter 恢复选中的会话；`/resume <id>` 恢复精确标识，裸 `/resume` 打开同一选择器。无法接管的行会显示原因：当前正在展示的会话、另一个活动会话、subagent 或分叉会话、需要格式迁移的会话、缺少工作目录或 agent preset 的会话，以及不可访问的工作区。切换会先刷写并复查当前会话，运行中拒绝切换，然后停止终端并把进程交给应用外壳；外壳在工作区重新执行同一条 `dsh tui` 命令。启动器没有提供交接能力时，终端仍可列出会话，但会说明可从命令行恢复。
 
-输入 `/` 或 `@` 会在编辑器下方打开补全 dock，显示每条命令的描述或文件类型；↑/↓ 移动，Tab 插入，Enter 运行已接受的命令（或在提及/参数补全时插入），Esc 关闭。普通文字与裸路径不会打开补全——输入空格不会列出工作区，本地文件需要显式用 `@` 引用；编辑器原有的内联下拉已移除。命令参数同样可补全：`/effort ` 提供当前模型声明的强度，`/permission ` 提供组合的权限预设及其描述。不带参数的 `/effort` 会打开同组强度的带标题选择器；`/effort <level>` 直接应用，所选（或适配器默认）强度会立即显示在页脚中模型名之后。不带参数的 `/permission` 在编辑器下方打开选择 dock，逐项列出组合的权限预设及说明并标记当前值；选中后交给已注册命令执行，`/permission <preset>` 直接派发，两者都会把已配置预设持久化到 `permission.defaultPreset` 供后续新建会话使用，而 `auto` 等仅限当前会话的预设只作用于当前会话。不带参数的 `/effort` 使用同一 dock。接受的 `@` 提及通常保留为字面提示文本；当它指向受支持的图片文件时，终端会从工作区读取该图片、经附件存储准入后附到发出的用户消息。任何准入失败都会变成 transcript 通知，同时文本仍照常发送。Ctrl+T 在当前模型适配器声明的强度之间循环，并通过与选择器相同的模型选择把选择记入会话日志；页脚始终显示实际生效的强度，包括用户未显式选择的默认值。Shift+Tab 只在当前会话内循环组合的权限预设与计划模式，不修改已保存的 profile 默认值；计划模式激活时提示符切换为蓝色 `plan>` 边框并在页脚显示 `计划模式` 标识，`exit_plan_mode` 提交的计划在会话流中始终渲染完整 Markdown（不受折叠/隐藏工具卡限制）。带 `plan-review` 标记的问题渲染为限高三段式评审面板：固定标题、可滚动 Markdown 视口（`PgUp/PgDn`、`Ctrl+U/Ctrl+D`、`g`/`G`、滚轮）、外部 `$VISUAL`/`$EDITOR` 查看（`e`），以及带编号的“批准并切换为 auto 执行 / 批准 / 输入修改意见（`r`）/ 返回对话讨论（`Esc` / `ASK_CANCELLED`）”操作栏，同时在底部浮层激活期间收起顶部输入框光标。
+输入 `/` 或 `@` 会在编辑器下方打开补全 dock，显示每条命令的描述或文件类型；↑/↓ 与 PgUp/PgDn 移动，Tab 插入，Enter 运行已接受的命令（或在提及/参数补全时插入），Esc 关闭。普通文字与裸路径不会打开补全——输入空格不会列出工作区，本地文件需要显式用 `@` 引用；编辑器原有的内联下拉已移除。命令参数同样可补全：`/effort ` 提供当前模型声明的强度，`/permission ` 提供组合的权限预设及其描述。不带参数的 `/effort` 会打开同组强度的带标题选择器；`/effort <level>` 直接应用，所选（或适配器默认）强度会立即显示在页脚中模型名之后。不带参数的 `/permission` 在编辑器下方打开选择 dock，逐项列出组合的权限预设及说明并标记当前值；选中后交给已注册命令执行，`/permission <preset>` 直接派发，两者都会把已配置预设持久化到 `permission.defaultPreset` 供后续新建会话使用，而 `auto` 等仅限当前会话的预设只作用于当前会话。不带参数的 `/effort` 使用同一 dock。接受的 `@` 提及通常保留为字面提示文本；当它指向受支持的图片文件时，终端会从工作区读取该图片、经附件存储准入后附到发出的用户消息。任何准入失败都会变成 transcript 通知，同时文本仍照常发送。Ctrl+T 在当前模型适配器声明的强度之间循环，并通过与选择器相同的模型选择把选择记入会话日志；页脚始终显示实际生效的强度，包括用户未显式选择的默认值。Shift+Tab 只在当前会话内循环组合的权限预设与计划模式，不修改已保存的 profile 默认值；计划模式激活时提示符切换为蓝色 `plan>` 边框并在页脚显示 `计划模式` 标识，`exit_plan_mode` 提交的计划在会话流中始终渲染完整 Markdown（不受折叠/隐藏工具卡限制）。带 `plan-review` 标记的问题渲染为限高三段式评审面板：固定标题、可滚动 Markdown 视口（`PgUp/PgDn`、`Ctrl+U/Ctrl+D`、`g`/`G`、滚轮）、外部 `$VISUAL`/`$EDITOR` 查看（`e`），以及带编号的“批准并切换为 auto 执行 / 批准 / 输入修改意见（`r`）/ 返回对话讨论（`Esc` / `ASK_CANCELLED`）”操作栏，同时在底部浮层激活期间收起顶部输入框光标。
 
 `/terminal` 打开诊断面板，显示终端、TERM、复用器/SSH、渲染模式、键盘协议、焦点、OSC 7501 程序状态协商结果与活动记录计数、transcript 统计与收到的滚轮事件，用于区分终端侧滚动与应用侧捕获。inline 模式下滚轮应当留在终端 scrollback，面板会显示 0 个捕获事件。
 
@@ -108,7 +108,7 @@ Agent Teams 随终端组合提供：base 层提供 Team 服务与任务工具，
 
 持久事件折叠为有序块：用户消息、分离的推理与回复块、工具卡、命令结果、压缩标记与轮次结束通知。实时 `agent/assistant-stream` 帧为每次尝试更新待定推理与回复块；同一步骤的持久定稿替换它们，因此已提交消息只渲染一次。已观测轮次会把相邻推理与工具块分组，按工具类别生成分组标题，并依据 `transcriptView`、`collapseTiming` 与 `foldedReplies` 把已完成工作折叠到时长/状态控件之后；除 `foldedReplies` 为 `final` 外，回复保持可见。工具卡用解析后的调用参数、记录的结果内容与 `meta` 调用 `ctx.tools.get(name, agent)?.presentCall/presentResult`；呈现方法缺失或抛错时回退到通用卡片与原始内容。折叠的工具卡和用户 Bash 卡在隐藏行提示中附带省略行数与 `Ctrl+O 展开`。
 
-问题与审批是其 Agent 作用域 waterfall 上的应答者。所有面板通过串行队列呈现在唯一的底部 dock 中，因此没有浮动 overlay，同一时刻只有一个 surface 拥有输入；带定时等待的问题通过 `ctx.userQuestions.attachWait` 声明占用并显示剩余时间。取消会结算对应的 waterfall，而不是让工具继续等待。
+问题与审批是其 Agent 作用域 waterfall 上的应答者。所有面板通过串行队列呈现在唯一的底部 dock 中，因此没有浮动 overlay，同一时刻只有一个 surface 拥有输入；带定时等待的问题通过 `ctx.userQuestions.attachWait` 声明占用并显示剩余时间。问题选项行支持 ↑/↓ 与 PageUp/PageDown 移动。取消会结算对应的 waterfall，而不是让工具继续等待。
 
 调色板是一张标准 16 色 SGR 对的表；`color: false` 使每个字符串原样返回。`displayText()` 在模型输出、工具内容、问题文本、诊断或终端标题到达渲染器之前，转义除换行以外的所有 C0 与 C1 控制字符。
 

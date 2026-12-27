@@ -83,6 +83,9 @@ const CLOSED: PopupState = {
   submitting: false, confirming: null, acknowledged: false, error: null,
 }
 
+/** Filtered rows crossed by one PageUp/PageDown press. */
+const PAGE_ROWS = 8
+
 /**
  * Filter and rank rows within each group: labels match fuzzily, details as substrings.
  * Blank search keeps every row; groups keep their order.
@@ -205,6 +208,21 @@ export class PopupSelectController<TCtx = unknown> {
     const rows = filterOptions(s.options, s.search)
     if (rows.length === 0) return
     const active = (s.active + dir + rows.length) % rows.length
+    this.state.set({ ...s, active })
+  }
+
+  /**
+   * Move the highlight by one page across the filtered rows (clamps at the
+   * ends; no-op unless options are ready and no selection is in flight).
+   * @param dir - +1 down, -1 up.
+   */
+  page(dir: 1 | -1): void {
+    const s = this.state.getSnapshot()
+    if (!s.open || s.status !== 'ready' || s.submitting || s.confirming !== null) return
+    const rows = filterOptions(s.options, s.search)
+    if (rows.length === 0) return
+    const active = Math.max(0, Math.min(rows.length - 1, s.active + dir * PAGE_ROWS))
+    if (active === s.active) return
     this.state.set({ ...s, active })
   }
 

@@ -4775,12 +4775,17 @@ describe('TerminalApp bottom-dock completion', () => {
     harness.terminal.headless.press('/')
     await waitForDock(harness, copy.completion.title)
     const completion = completionOf(harness.app)
+    const items = Reflect.get(completion, 'items') as AutocompleteItem[]
 
     harness.terminal.headless.press('\u001b[A')
     expect(Reflect.get(completion, 'index')).toBeGreaterThan(0)
     const afterUp = Reflect.get(completion, 'index') as number
     harness.terminal.headless.press('\u001b[B')
-    expect(Reflect.get(completion, 'index')).toBe((afterUp + 1) % (Reflect.get(completion, 'items') as AutocompleteItem[]).length)
+    expect(Reflect.get(completion, 'index')).toBe((afterUp + 1) % items.length)
+    harness.terminal.headless.press('\u001b[6~')
+    expect(Reflect.get(completion, 'index')).toBe(Math.min(items.length - 1, 8))
+    harness.terminal.headless.press('\u001b[5~')
+    expect(Reflect.get(completion, 'index')).toBe(0)
   })
 
   it('completes a workspace mention once the file index answers', async () => {

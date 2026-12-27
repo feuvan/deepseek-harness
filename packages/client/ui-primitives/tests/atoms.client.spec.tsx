@@ -564,6 +564,34 @@ describe('Menu', () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it('moves by a page with PageUp/PageDown and clamps at the ends', () => {
+    const rows = Array.from({ length: 12 }, (_, index) => ({ id: `r-${String(index)}`, label: `Row ${String(index)}` }))
+    render(
+      <Menu open autoFocus anchor={<button type="button">trigger</button>} items={rows} onSelect={() => {}} onClose={() => {}} />)
+    const row = (index: number): HTMLElement => screen.getByRole('menuitem', { name: `Row ${String(index)}` })
+    expect(document.activeElement).toBe(row(0))
+    expect(fireEvent.keyDown(row(0), { key: 'PageDown' })).toBe(false)
+    expect(document.activeElement).toBe(row(8))
+    fireEvent.keyDown(row(8), { key: 'PageDown' })
+    expect(document.activeElement).toBe(row(11))
+    fireEvent.keyDown(row(11), { key: 'PageUp' })
+    expect(document.activeElement).toBe(row(3))
+    fireEvent.keyDown(row(3), { key: 'PageUp' })
+    expect(document.activeElement).toBe(row(0))
+  })
+
+  it('uses maxVisibleRows as the PageUp/PageDown distance when declared', () => {
+    const rows = Array.from({ length: 12 }, (_, index) => ({ id: `r-${String(index)}`, label: `Row ${String(index)}` }))
+    render(
+      <Menu open autoFocus maxVisibleRows={3} anchor={<button type="button">trigger</button>} items={rows}
+        onSelect={() => {}} onClose={() => {}} />)
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Row 0' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'PageDown' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Row 3' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'PageDown' })
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Row 6' }))
+  })
+
   it('enters at the last enabled row on ↑ and steps over a disabled one', () => {
     render(
       <Menu open anchor={<button type="button">trigger</button>} items={items} onSelect={() => {}} onClose={() => {}} />)
@@ -572,6 +600,19 @@ describe('Menu', () => {
     // Beta is disabled: it is not a step target, so Alpha is the only row.
     expect(fireEvent.keyDown(trigger, { key: 'ArrowUp' })).toBe(false)
     expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Alpha' }))
+  })
+
+  it.each([
+    { key: 'PageDown', target: 'Row 0' },
+    { key: 'PageUp', target: 'Row 3' },
+  ])('enters the row group with $key when focus starts outside it', ({ key, target }) => {
+    const rows = Array.from({ length: 4 }, (_, index) => ({ id: `r-${String(index)}`, label: `Row ${String(index)}` }))
+    render(
+      <Menu open anchor={<button type="button">trigger</button>} items={rows} onSelect={() => {}} onClose={() => {}} />)
+    const trigger = screen.getByRole('button', { name: 'trigger' })
+    trigger.focus()
+    expect(fireEvent.keyDown(trigger, { key })).toBe(false)
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: target }))
   })
 
   it('renders a non-interactive heading label and a danger row', () => {

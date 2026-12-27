@@ -23,7 +23,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-`/config` 打开 dock；Tab/←/→ 切换分区，↑/↓ 滚动，Enter 激活行，`/` 搜索，Esc 关闭。该命令需要已绑定的根 Agent 与暴露终端控制点的组合。
+`/config` 打开 dock；Tab/←/→ 切换分区，↑/↓ 与 PageUp/PageDown 滚动（筛选时同样可用），Enter 激活行，`/` 搜索，Esc 关闭。该命令需要已绑定的根 Agent 与暴露终端控制点的组合。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

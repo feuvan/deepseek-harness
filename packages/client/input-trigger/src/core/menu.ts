@@ -79,6 +79,34 @@ function positions(groups: MenuState['groups']): { source: string; index: number
   return out
 }
 
+/** Candidate rows crossed by one PageUp/PageDown press. */
+const PAGE_ROWS = 8
+
+/**
+ * Move the highlight by one step or one page across ready items.
+ * @param state - Current menu state.
+ * @param direction - Step direction.
+ * @param step - Row distance; 1 for an arrow, `PAGE_ROWS` for a page key.
+ * @param wrap - Whether movement wraps across the ends.
+ * @returns Next state; the same reference when the move is a no-op.
+ */
+function stepHighlight(state: MenuState, direction: 1 | -1, step: number, wrap: boolean): MenuState {
+  if (!state.open) return state
+  const pos = positions(state.groups)
+  if (pos.length === 0) return state
+  const hl = state.highlight
+  const at = hl ? pos.findIndex(p => p.source === hl.source && p.index === hl.index) : -1
+  const index = at < 0
+    ? (direction === 1 ? 0 : pos.length - 1)
+    : wrap
+      ? ((at + direction * step) % pos.length + pos.length) % pos.length
+      : Math.max(0, Math.min(pos.length - 1, at + direction * step))
+  const next = pos[index]
+  if (next === undefined) return state
+  if (hl && next.source === hl.source && next.index === hl.index) return state
+  return { ...state, highlight: next }
+}
+
 /** True when every group is ready with zero items (the auto-close condition). */
 const allReadyEmpty = (groups: MenuState['groups']): boolean =>
   groups.every(g => g.status === 'ready' && g.items.length === 0)
@@ -89,8 +117,9 @@ const allReadyEmpty = (groups: MenuState['groups']): boolean =>
  * open menu, or the roster is dropped; a settlement or failure leaving every
  * group ready-and-empty (or no groups) auto-closes; `source-failed` silently
  * removes the group (the shell logs); `move` cycles the highlight across
- * ready items; `hover` parks it on one ready item (pointer and keyboard
- * share the single highlight — last input wins).
+ * ready items; `page` moves it by `PAGE_ROWS` ready items and clamps at the
+ * ends; `hover` parks it on one ready item (pointer and keyboard share the
+ * single highlight — last input wins).
  *
  * @param state - Current menu state.
  * @param ev - Menu event.
@@ -140,19 +169,10 @@ export const menuReduce: MenuReduce = (state, ev) => {
       const highlight = settledHighlight(state.highlight, groups)
       return { ...state, groups, highlight }
     }
-    case 'move': {
-      if (!state.open) return state
-      const pos = positions(state.groups)
-      if (pos.length === 0) return state
-      const hl = state.highlight
-      const at = hl ? pos.findIndex(p => p.source === hl.source && p.index === hl.index) : -1
-      const next = pos[at < 0
-        ? (ev.dir === 1 ? 0 : pos.length - 1)
-        : (at + ev.dir + pos.length) % pos.length]
-      if (next === undefined) return state
-      if (hl && next.source === hl.source && next.index === hl.index) return state
-      return { ...state, highlight: next }
-    }
+    case 'move':
+      return stepHighlight(state, ev.dir, 1, true)
+    case 'page':
+      return stepHighlight(state, ev.dir, PAGE_ROWS, false)
     case 'hover': {
       if (!state.open) return state
       const target = validHighlight({ source: ev.source, index: ev.index }, state.groups)

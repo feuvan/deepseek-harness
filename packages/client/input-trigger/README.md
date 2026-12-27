@@ -37,7 +37,7 @@ For live results, call `request.refreshAfter(delayMs)` during a candidate lookup
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The [service](src/client/service.ts) resolves one [controller](src/client/controller.ts) per Session binding. The controller tracks the caret, cancels superseded candidate requests and routes picks to the source. The composer applies edits only if the draft still matches the selected span.
+The [service](src/client/service.ts) resolves one [controller](src/client/controller.ts) per Session binding. The controller tracks the caret, cancels superseded candidate requests and routes picks to the source. The menu reducer moves the highlight by row with wraparound and by page with clamping at the ends. The composer applies edits only if the draft still matches the selected span.
 
 </details>
 
