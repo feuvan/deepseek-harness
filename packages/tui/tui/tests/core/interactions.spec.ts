@@ -4,7 +4,10 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import {
-  UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionRequest,
+  UserQuestionError,
+  type AskUserQuestionAnswer,
+  type AskUserQuestionItem,
+  type AskUserQuestionRequest,
 } from '@deepseek-ai/dsh-user-questions'
 import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import type { ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
@@ -188,7 +191,13 @@ function decide(
  * @param extra - request fields to include.
  * @returns the request.
  */
-function questionRequest(agent: Agent, extra: Partial<AskUserQuestionRequest> = {}): AskUserQuestionRequest {
+interface QuestionRequestExtras {
+  readonly signal?: AbortSignal
+  readonly questions?: AskUserQuestionItem[]
+  readonly wait?: { callId: ToolCallId; timed?: boolean }
+}
+
+function questionRequest(agent: Agent, extra: QuestionRequestExtras = {}): AskUserQuestionRequest {
   return {
     agent,
     questions: [{ id: 'q', question: 'Proceed?', options: [{ label: 'Yes' }, { label: 'No' }] }],

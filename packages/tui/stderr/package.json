@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tui-stderr",
   "description": "Terminal stderr-notice plugin: route direct stderr lines into transcript notices while the terminal owns the screen",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.0-rc.1",
   "publishConfig": {
     "access": "public"
   },
